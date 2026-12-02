@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '4'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '5'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -336,7 +336,7 @@ function startFight() {
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 25마리를 잡으면 차오르는 궁극기!</span></div>
       <p>궁병과 군주는 알아서 활을 쏴요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
-      [{ t: '알겠어요!', main: true }]);
+      [{ t: '튜토리얼 건너뛰기', f: () => { B.tutorial = false; S.tut = 4; S.auto = true; save(); setHint(null); updateSubbar(); } }, { t: '알겠어요!', main: true }]);
   }
 }
 
@@ -854,8 +854,9 @@ document.addEventListener('pointerdown', e => {
 let suppressClick = 0;
 function renderHome() {
   const tutBar = $('#tutbar');
-  if (S.tut === 3) { tutBar.textContent = '🌾 보상으로 「논밭」을 지어 보세요!'; tutBar.classList.remove('hide'); }
-  else if (S.tut === 2) { tutBar.textContent = '⚔️ 출정 탭에서 첫 전투를 시작하세요!'; tutBar.classList.remove('hide'); }
+  const skipA = ' <u data-act="skiptut" style="font-weight:400;margin-left:6px">건너뛰기</u>';
+  if (S.tut === 3) { tutBar.innerHTML = '🌾 보상으로 「논밭」을 지어 보세요!' + skipA; tutBar.classList.remove('hide'); }
+  else if (S.tut === 2) { tutBar.innerHTML = '⚔️ 출정 탭에서 첫 전투를 시작하세요!' + skipA; tutBar.classList.remove('hide'); }
   else tutBar.classList.add('hide');
   document.querySelectorAll('#tabs button').forEach(b => {
     b.disabled = S.tut === 3 && b.dataset.t !== 'nara';
@@ -992,6 +993,7 @@ document.addEventListener('click', e => {
   else if (act === 'stage') startBattle('stage', +k);
   else if (act === 'endless') startBattle('endless');
   else if (act === 'update') checkUpdate(true);
+  else if (act === 'skiptut') skipTutorial();
   else if (act === 'export') exportSave();
   else if (act === 'import') importSave();
   else if (act === 'admin') adminMenu();
@@ -1054,7 +1056,7 @@ $('#pickgo').onclick = () => {
 function story() {
   const L = LORDS[S.lord];
   showModal(`<h2>📜 다물</h2><p>고구려는 무너지지 않고 천 년을 이어 왔다.</p><p>그러나 오래된 <b>봉인</b>이 깨지며 요괴들이 쏟아져 나왔고, 뒤엉킨 시간 속에서 여러 시대의 영웅들이 한 하늘 아래 모였다.</p><p>군주 <b>${L.name}</b>여, 첫 도읍 <b>졸본 오녀산성</b>을 지켜라! 도깨비불이 몰려온다!</p>`,
-    [{ t: '첫 전투로!', main: true, f: () => { S.tut = 2; save(); startBattle('stage', 1); } }]);
+    [{ t: '튜토리얼 건너뛰기', f: skipTutorial }, { t: '첫 전투로!', main: true, f: () => { S.tut = 2; save(); startBattle('stage', 1); } }]);
 }
 
 /* ───────── 방치 보상 ───────── */
@@ -1195,6 +1197,8 @@ async function checkUpdate(manual) {
 }
 function reloadTo(v) { save(); location.replace(location.pathname + '?v=' + v + '&t=' + Date.now()); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !B) checkUpdate(false); });
+
+function skipTutorial() { S.tut = 4; S.auto = true; save(); closeModal(); goHome(); setTab('nara'); }
 
 function boot() {
   closeModal(); B = null;
