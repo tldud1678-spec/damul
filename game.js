@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '16'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '17'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -26,7 +26,7 @@ const LORDS = {
   jumong: {
     name: '주몽', cls: '궁수', hat: '#2f6fc4', body: '#5aa0f0', weapon: 'bow',
     range: 150, dmg: 14, rate: 0.8,
-    skill: { name: '명궁', icon: '🎯', desc: '가장 강한 요괴에게 큰 화살 한 발 (공격력 ×8)' },
+    skill: { name: '명궁', icon: '🎯', desc: '가장 강한 요괴에게 큰 화살 (×8), 주변 요괴도 폭발 피해 (×4)' },
     ult: { name: '천제의 화살', icon: '☀️', desc: '하늘에서 화살비, 모든 요괴 공격 (×10)' },
     buff: '원거리 공격력 +15%, 건설비 -15%',
     intro: '고구려를 세운 활의 명수'
@@ -43,7 +43,7 @@ const LORDS = {
     name: '연개소문', cls: '전사', hat: '#a82a24', body: '#e05a4f', weapon: 'sword',
     range: 65, dmg: 24, rate: 0.9,
     skill: { name: '칼바람', icon: '🌀', desc: '군주 주변 요괴를 한꺼번에 벰 (×3.5)' },
-    ult: { name: '다섯 자루 칼', icon: '🗡️', desc: '성 가까운 요괴 전부에게 큰 피해 (×14)' },
+    ult: { name: '다섯 자루 칼', icon: '🗡️', desc: '성 가까운 요괴 전부에게 큰 피해 (×8)' },
     buff: '창병 진격 피해 +20%, 스킬 대기시간 -10%',
     intro: '다섯 자루 칼을 찬 대막리지'
   }
@@ -136,7 +136,7 @@ function bDesc(k, lv) {
     case 'jangseung': return `나라 중심. 다른 건물 최대 Lv ${lv * 5}, 성 체력 ❤️${livesFor(lv, S.res.hp)}`;
     case 'field': return `식량 +${lv}/초`;
     case 'lumber': return `자원 +${lv}/초`;
-    case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) 광역, 시작 ${archerCount(lv)}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
+    case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) 시작 ${archerCount(lv)}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
     case 'barracks': return `${SPEAR_NAME[spearTier(lv)]} 찌르기 ${fmt(9 * Math.pow(1.2, lv - 1))} · 기병 돌격 ${fmt(25 * Math.pow(1.2, lv - 1) * 1.6)}`;
     case 'siege': return `${SIEGE_NAME[siegeTier(lv)]}: ${SIEGE_DESC[siegeTier(lv)]}, 피해 ${fmt(siegeDmg(lv))} (10Lv 신기전, 20Lv 대포)`;
     case 'academy': return lv ? `연구 최대 Lv ${lv * 5}` : '지으면 연구가 열려요';
@@ -231,7 +231,7 @@ function distToPath(x, y) {
 }
 // 궁병 자리 12곳 (길 사이 3줄 × 3 + 아래 2 + 산 위 1). 소환 순서대로 정렬
 const SLOTS = [[120, 270], [250, 270], [185, 385], [185, 150], [120, 385], [250, 385], [120, 150], [250, 150], [185, 270], [240, 482], [298, 470], [200, 48]];
-const HPK = 28, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
+const HPK = 24, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
 /* 전방 창병: 성문 앞 길목(마지막 가로길) 옆에 서서, 지나가는 요괴를 계속 찌름(막지는 않음).
    병영 레벨로 창병 → 팽배수 → 장창진. (나중에 궁병·창병 모두 3단계면 소총병으로 합쳐져 전방에서 사격+총검) */
 const SPEAR_D = PLEN - 125, SPEAR_MAX = 10;
@@ -281,7 +281,6 @@ function updateSiege(dt) {
   B.fx.push({ k: 'rockets', x: p[0], y: p[1], t: 0, ttl: 0.9, cannon: siegeTier() === 2 });
   B.siegeT = siegeCD();
 }
-const SPLASH_R = [22, 26, 32]; // 궁병·노수·총통수 광역 반경
 const CH_MAX_ARCHERS = 12; // 1장 최대 궁병 부대 (장마다 늘릴 예정)
 const HERO_HOME = [118, 494];
 const HERO = [118, 494]; // 군주 현재 위치 (전투 중 자유 이동)
@@ -355,7 +354,7 @@ function startBattle(mode, stage) {
   B = {
     mode, stage, wave: 0, waves: mode === 'stage' ? (stage === 8 ? 7 : 5) : Infinity,
     list: [], spawnT: 0, enemies: [], projs: [], fx: [], texts: [],
-    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 40, cdC: 0, cdS: 0, cdV: 0, siegeT: 3, siegeShots: [], zones: [], uSpear: 0, uCav: 0, upAtk: 0, upSpd: 0, heroT: 0,
+    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 40, cdC: 0, cdS: 0, cdV: 0, siegeT: 3, siegeShots: [], zones: [], uSpear: 0, uCav: 0, upAtk: 0, upSpd: 0, upMulti: 0, upPierce: 0, upSplash: 0, heroT: 0,
     phase: 'place', archers: [], place: [], waitT: 0, loot: { f: 0, w: 0 }, time: 0, shake: 0,
     tutorial: S.tut === 2, heroAng: 0, sweeps: []
   };
@@ -379,7 +378,9 @@ function autoShop(al) {
   if (near >= 8 && B.cdV <= 0 && canShop('cav')) return useCav();
   if (B.spears.length < SPEAR_MAX && B.spears.length < 2 + Math.floor(n / 3) && canShop('spear')) return useCharge();
   if (n >= CH_MAX_ARCHERS || B.gr > summonCost(n) * 1.5) {
-    const k = shopCost.atk() <= shopCost.spd() ? 'atk' : 'spd';
+    // 가장 싼 강화부터 (멀티샷·관통·폭발·공격·공속 중 최대가 아닌 것)
+    const ks = ['multi', 'splash', 'pierce', 'atk', 'spd'].filter(k => !(UP_MAX[k] && upLv(k) >= UP_MAX[k]));
+    const k = ks.reduce((a, b) => shopCost[b]() < shopCost[a]() ? b : a);
     if (B.gr >= shopCost[k]() + 30) buyUp(k);
   }
 }
@@ -424,7 +425,7 @@ function startFight() {
     const L = LORDS[S.lord];
     showModal(`<h2>전투 버튼</h2>
       <div class="row"><span class="k">🏹</span><span><b>궁병 추가</b><br>요괴를 잡으면 군량🍙이 쌓여요. 눌러서 궁병을 한 부대씩 늘리세요! (최대 ${CH_MAX_ARCHERS}부대)</span></div>
-      <div class="row"><span class="k">🛒</span><span><b>군량 상점</b> (아랫줄)<br>🔱 창병은 성문 앞 길목에 서서 지나가는 요괴를 계속 찔러요(최대 10명). 🐎 기병은 길을 따라 돌격해요. ⚔️💨 궁병 공격력·공속도 이번 판 동안 올릴 수 있어요. 살수록 비싸져요.</span></div>
+      <div class="row"><span class="k">🛒</span><span><b>군량 상점</b> (아랫줄)<br>🔱 창병은 성문 앞 길목에 서서 지나가는 요괴를 계속 찔러요(최대 10명). 🐎 기병은 길을 따라 돌격해요. 궁병은 처음엔 한 발씩 쏘지만, 🏹🎯💥 멀티샷·관통·폭발 화살과 ⚔️💨 공격력·공속을 이번 판 동안 올릴 수 있어요. 살수록 비싸져요.</span></div>
       <div class="row"><span class="k">🎆</span><span><b>공성 무기</b> (왼쪽 아래)<br>망루 → 신기전(10Lv, 작은 폭발) → 대포(20Lv, 큰 폭발)로 바뀌며 자동으로 쏴요.</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 40마리를 잡으면 차오르는 궁극기!</span></div>
@@ -464,9 +465,16 @@ const shopCost = {
   spear: () => Math.round((20 + 12 * B.uSpear) * (S.lord === 'yeon' ? 0.9 : 1)),
   cav:   () => Math.round(45 + 15 * B.uCav),
   atk:   () => Math.round(40 * Math.pow(1.5, B.upAtk)),
-  spd:   () => Math.round(40 * Math.pow(1.5, B.upSpd))
+  spd:   () => Math.round(40 * Math.pow(1.5, B.upSpd)),
+  multi: () => Math.round(60 * Math.pow(2, B.upMulti)),
+  pierce:() => Math.round(50 * Math.pow(1.8, B.upPierce)),
+  splash:() => Math.round(50 * Math.pow(1.8, B.upSplash))
 };
-function canShop(k) { return B && B.phase === 'fight' && B.gr >= shopCost[k](); }
+// 궁병 특수 강화 (그 판에서만): 멀티샷 1→4발, 관통 +1~3마리, 폭발 범위
+const UP_MAX = { multi: 3, pierce: 3, splash: 3 };
+const upLv = k => ({ atk: B.upAtk, spd: B.upSpd, multi: B.upMulti, pierce: B.upPierce, splash: B.upSplash })[k];
+const splashR = () => B.upSplash ? 18 + 6 * B.upSplash + 4 * archerTier() : 0;
+function canShop(k) { return B && B.phase === 'fight' && !(UP_MAX[k] && upLv(k) >= UP_MAX[k]) && B.gr >= shopCost[k](); }
 function addSpearUnit() { B.spears.push({ t: Math.random() * 0.5, poke: 0 }); }
 // 🔱 창병 배치: 군량으로 전방 창병 1명 추가 (최대 10)
 function useCharge() {
@@ -498,8 +506,14 @@ function useCav() {
 function buyUp(k) {
   if (!canShop(k)) return;
   B.gr -= shopCost[k]();
-  if (k === 'atk') B.upAtk++; else B.upSpd++;
-  addText(180, 300, k === 'atk' ? `궁병 공격력 +20%! (${B.upAtk}단계)` : `궁병 공속 +12%! (${B.upSpd}단계)`, '#ffe066');
+  const msg = {
+    atk: () => `궁병 공격력 +20%! (${++B.upAtk}단계)`,
+    spd: () => `궁병 공속 +12%! (${++B.upSpd}단계)`,
+    multi: () => `멀티샷! 한 번에 ${1 + ++B.upMulti}발`,
+    pierce: () => `관통! 뒤의 요괴 ${++B.upPierce}마리까지`,
+    splash: () => `폭발 화살! (${++B.upSplash}단계)`
+  }[k]();
+  addText(180, 300, msg, '#ffe066');
 }
 // 돌격대: 길을 따라 성문 → 요괴 소굴 쪽으로 달리며, 지나가는 요괴를 한 번씩 공격
 function addSweep(kind, to, spd, dmg, pushAmt, col, n) {
@@ -523,7 +537,7 @@ function useSkill() {
   const d = heroDmg();
   if (S.lord === 'jumong') {
     let tg = null; for (const e of B.enemies) if (!e.dead && e.d > 0 && (!tg || e.hp > tg.hp)) tg = e;
-    if (tg) { B.fx.push({ k: 'snipe', x: tg.x, y: tg.y, t: 0, ttl: 0.35 }); hit(tg, d * 8, '#ffd54a'); }
+    if (tg) { B.fx.push({ k: 'snipe', x: tg.x, y: tg.y, t: 0, ttl: 0.35 }); hit(tg, d * 8, '#ffd54a'); for (const e of B.enemies) if (e !== tg && !e.dead && e.d > 0 && Math.hypot(e.x - tg.x, e.y - tg.y) < 70) hit(e, d * 4, '#ffd54a', true); B.fx.push({ k: 'blast', x: tg.x, y: tg.y, r: 70, t: 0, ttl: 0.4 }); }
   } else if (S.lord === 'gwang') {
     addSweep('horse', PLEN * 0.55, 380, d * 1.5, 25, '#ffd54a', 3);
   } else {
@@ -544,7 +558,7 @@ function useUlt() {
     addSweep('horse', 0, 460, d * 3, 45, '#ffb300', 7);
   } else {
     const pts = [];
-    for (const e of B.enemies) if (!e.dead && e.d > PLEN * 0.4) { pts.push([e.x, e.y]); hit(e, d * 14, '#ffb300'); }
+    for (const e of B.enemies) if (!e.dead && e.d > PLEN * 0.4) { pts.push([e.x, e.y]); hit(e, d * 8, '#ffb300'); }
     B.fx.push({ k: 'swords', t: 0, ttl: 0.7, pts });
   }
 }
@@ -577,7 +591,10 @@ function update(dt) {
       const tg = targetIn(a.x, a.y, ARCH_RANGE);
       if (tg) {
         a.ang = Math.atan2(tg.y - a.y, tg.x - a.x);
-        B.projs.push({ x: a.x, y: a.y - 6, tg, dmg: ad, spd: tier === 2 ? 700 : 430, k: tier === 2 ? 'ball' : 'arrow', a: a.ang, splash: SPLASH_R[tier] });
+        // 멀티샷: 사거리 안의 서로 다른 요괴에게 여러 발
+        const tgs = [tg];
+        if (B.upMulti) for (const e of B.enemies) { if (tgs.length > B.upMulti) break; if (e !== tg && !e.dead && e.d > 0 && Math.hypot(e.x - a.x, e.y - a.y) <= ARCH_RANGE) tgs.push(e); }
+        for (const t2 of tgs) B.projs.push({ x: a.x, y: a.y - 6, tg: t2, dmg: ad, spd: tier === 2 ? 700 : 430, k: tier === 2 ? 'ball' : 'arrow', a: a.ang, splash: splashR(), pierce: B.upPierce });
         a.t = archerInterval() / (1 + 0.12 * B.upSpd);
       } else a.t = 0.1;
     }
@@ -625,8 +642,13 @@ function update(dt) {
     if (dd <= st + 2) {
       if (!tg.dead) hit(tg, p.dmg, p.gold ? '#ffe9a8' : '#fff');
       // 광역: 떨어진 자리 주변 요괴에게 60% 피해
+      // 관통: 맞은 요괴 바로 뒤(가까운 요괴) 몇 마리도 70% 피해
+      if (p.pierce) {
+        const near = B.enemies.filter(e => e !== tg && !e.dead && e.d > 0 && Math.hypot(e.x - p.tx, e.y - p.ty) < 45).sort((a, b) => Math.hypot(a.x - p.tx, a.y - p.ty) - Math.hypot(b.x - p.tx, b.y - p.ty)).slice(0, p.pierce);
+        for (const e of near) { hit(e, p.dmg * 0.7, '#cde8ff', true); if (B.fx.length < 120) B.fx.push({ k: 'pline', x: p.tx, y: p.ty, x2: e.x, y2: e.y, t: 0, ttl: 0.15 }); }
+      }
       if (p.splash) {
-        for (const e of B.enemies) if (e !== tg && !e.dead && e.d > 0 && Math.hypot(e.x - p.tx, e.y - p.ty) < p.splash) hit(e, p.dmg * 0.6, '#ffd9a8', true);
+        for (const e of B.enemies) if (e !== tg && !e.dead && e.d > 0 && Math.hypot(e.x - p.tx, e.y - p.ty) < p.splash) hit(e, p.dmg * 0.5, '#ffd9a8', true);
         if (B.fx.length < 120) B.fx.push({ k: 'boom', x: p.tx, y: p.ty, r: p.splash, t: 0, ttl: 0.25 });
       }
       p.done = true;
@@ -1007,6 +1029,7 @@ function draw() {
       c.strokeStyle = `rgba(255,220,90,${1 - k})`; c.lineWidth = 4 * (1 - k) + 1; c.beginPath(); c.arc(f.x, f.y, f.r * (0.6 + 0.4 * k), 0, Math.PI * 2); c.stroke();
       c.fillStyle = `rgba(255,255,200,${1 - k})`; for (let i = 0; i < 8; i++) { const an = i * 0.785; circ(c, f.x + Math.cos(an) * f.r * 0.7 * k, f.y + Math.sin(an) * f.r * 0.7 * k, 3); }
     }
+    else if (f.k === 'pline') { c.strokeStyle = `rgba(200,230,255,${1 - k})`; c.lineWidth = 2; c.beginPath(); c.moveTo(f.x, f.y); c.lineTo(f.x2, f.y2); c.stroke(); }
     else if (f.k === 'boom') { c.strokeStyle = `rgba(255,200,90,${0.8 * (1 - k)})`; c.lineWidth = 2; c.beginPath(); c.arc(f.x, f.y, f.r * (0.4 + 0.6 * k), 0, Math.PI * 2); c.stroke(); }
     else if (f.k === 'swipe') { c.strokeStyle = `rgba(255,255,255,${1 - k})`; c.lineWidth = 3; c.beginPath(); c.arc(f.x, f.y, 10 + 6 * k, -1, 1); c.stroke(); }
     else if (f.k === 'charge') {
@@ -1067,6 +1090,10 @@ function updateBattleUI() {
   };
   shop('#sk1', '#pr1', 'spear', B.spears.length >= SPEAR_MAX ? 1 : 0);
   $('#lb1').textContent = `${SPEAR_NAME[spearTier()]} ${B.spears.length}/${SPEAR_MAX}`; shop('#skV', '#prV', 'cav', B.cdV); shop('#upA', '#prA', 'atk', 0); shop('#upS', '#prS', 'spd', 0);
+  shop('#upM', '#prM', 'multi', 0); shop('#upP', '#prP', 'pierce', 0); shop('#upX', '#prX', 'splash', 0);
+  $('#lbM').textContent = `멀티샷 ${1 + B.upMulti}발`; $('#lbP').textContent = B.upPierce ? `관통 ${B.upPierce}` : '관통';
+  $('#lbX').textContent = B.upSplash ? `폭발 ${B.upSplash}단계` : '폭발 화살';
+  for (const [id, k] of [['#prM', 'multi'], ['#prP', 'pierce'], ['#prX', 'splash']]) if (upLv(k) >= UP_MAX[k]) $(id).textContent = '최대';
   $('#lbA').textContent = B.upAtk ? `공격 ${B.upAtk}단계` : '궁병 공격↑';
   $('#lbS').textContent = B.upSpd ? `공속 ${B.upSpd}단계` : '궁병 공속↑';
   set('#sk2', B.cdS / cS, B.cdS > 0 ? Math.ceil(B.cdS) : '', B.cdS <= 0 && !S.auto);
@@ -1365,6 +1392,9 @@ function setupBattleInput() {
   $('#skV').onclick = useCav;
   $('#upA').onclick = () => buyUp('atk');
   $('#upS').onclick = () => buyUp('spd');
+  $('#upM').onclick = () => buyUp('multi');
+  $('#upP').onclick = () => buyUp('pierce');
+  $('#upX').onclick = () => buyUp('splash');
   $('#sk2').onclick = useSkill;
   $('#sk3').onclick = useUlt;
   $('#autobtn').onclick = () => { S.auto = !S.auto; updateSubbar(); };
