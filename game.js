@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '14'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '15'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -234,7 +234,7 @@ const SLOTS = [[120, 270], [250, 270], [185, 385], [185, 150], [120, 385], [250,
 const HPK = 28, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
 /* 전방 창병: 성문 앞 길목(마지막 가로길) 옆에 서서, 지나가는 요괴를 계속 찌름(막지는 않음).
    병영 레벨로 창병 → 팽배수 → 장창진. (나중에 궁병·창병 모두 3단계면 소총병으로 합쳐져 전방에서 사격+총검) */
-const SPEAR_D = PLEN - 125, SPEAR_MAX = 6;
+const SPEAR_D = PLEN - 125, SPEAR_MAX = 10;
 const SPEAR_NAME = ['창병', '팽배수', '장창진'];
 const spearTier = (lv = S.b.barracks) => lv < 10 ? 0 : lv < 20 ? 1 : 2;
 const spearDmg = () => 9 * Math.pow(1.2, S.b.barracks - 1) * atkMul() * (S.lord === 'yeon' ? 1.2 : 1);
@@ -424,7 +424,7 @@ function startFight() {
     const L = LORDS[S.lord];
     showModal(`<h2>전투 버튼</h2>
       <div class="row"><span class="k">🏹</span><span><b>궁병 추가</b><br>요괴를 잡으면 군량🍙이 쌓여요. 눌러서 궁병을 한 부대씩 늘리세요! (최대 ${CH_MAX_ARCHERS}부대)</span></div>
-      <div class="row"><span class="k">🛒</span><span><b>군량 상점</b> (아랫줄)<br>🔱 창병은 성문 앞 길목에 서서 지나가는 요괴를 계속 찔러요(최대 6명). 🐎 기병은 길을 따라 돌격해요. ⚔️💨 궁병 공격력·공속도 이번 판 동안 올릴 수 있어요. 살수록 비싸져요.</span></div>
+      <div class="row"><span class="k">🛒</span><span><b>군량 상점</b> (아랫줄)<br>🔱 창병은 성문 앞 길목에 서서 지나가는 요괴를 계속 찔러요(최대 10명). 🐎 기병은 길을 따라 돌격해요. ⚔️💨 궁병 공격력·공속도 이번 판 동안 올릴 수 있어요. 살수록 비싸져요.</span></div>
       <div class="row"><span class="k">🎆</span><span><b>공성 무기</b> (왼쪽 아래)<br>망루 → 신기전(10Lv, 작은 폭발) → 대포(20Lv, 큰 폭발)로 바뀌며 자동으로 쏴요.</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 40마리를 잡으면 차오르는 궁극기!</span></div>
@@ -927,7 +927,7 @@ function draw() {
     // 길(가로, y=440) 위쪽 줄에 늘어서서 아래로 찌르기
     const tier = spearTier();
     B.spears.forEach((sp, i) => {
-      const x = 92 + i * 16, y = 412 + (sp.poke > 0 ? 6 : 0);
+      const x = 92 + (i % 5) * 16, y = (i < 5 ? 412 : 470) + (sp.poke > 0 ? (i < 5 ? 6 : -6) : 0);
       chibi(c, x, y, 0.9, { body: ['#c0563f', '#b0743a', '#8a3a2a'][tier], hat: '#7a2f22', weapon: 'spear' });
     });
   }
