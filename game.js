@@ -468,7 +468,7 @@ const shopCost = {
 };
 function canShop(k) { return B && B.phase === 'fight' && B.gr >= shopCost[k](); }
 function addSpearUnit() { B.spears.push({ t: Math.random() * 0.5, poke: 0 }); }
-// 🔱 창병 배치: 군량으로 전방 창병 1명 추가 (최대 6)
+// 🔱 창병 배치: 군량으로 전방 창병 1명 추가 (최대 10)
 function useCharge() {
   if (!canShop('spear') || B.spears.length >= SPEAR_MAX) return;
   B.gr -= shopCost.spear(); B.uSpear++;
