@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '19'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '20'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -1536,6 +1536,7 @@ function adminMenu() {
     ${b('research', '📜 연구 +5 레벨')}
     ${b('clear', '⚔️ 1장 전부 클리어 (무한 웨이브 열기)')}
     ${b('endless', '♾️ 무한 웨이브 기록 +10')}
+    ${b('resetwave', '🔄 무한 웨이브 기록 초기화')}
     ${b('time', '🌙 8시간 지난 것처럼 (방치 보상 테스트)')}
     ${b('tut', '📖 튜토리얼 건너뛰기')}
     ${b('off', '관리자 모드 끄기')}
@@ -1544,6 +1545,11 @@ function adminMenu() {
 function adminDo(k) {
   if (!S.admin) return;
   if (k === 'inf') { S.infRes = !S.infRes; save(); renderHome(); closeModal(); addToast(S.infRes ? '자원 무한 켜짐 ♾️' : '자원 무한 꺼짐'); return; }
+  if (k === 'resetwave') {
+    showModal(`<h2>웨이브 기록 초기화</h2><p>무한 웨이브 최고 기록 <b>${S.endlessBest}</b>과 체크포인트가 0으로 돌아가요. 다음엔 1웨이브부터 시작해요.</p>`,
+      [{ t: '취소', f: adminMenu }, { t: '초기화', main: true, f: () => { S.endlessBest = 0; save(); renderHome(); addToast('웨이브 기록을 초기화했어요'); } }]);
+    return;
+  }
   if (k === 'res') { S.food += 1e5; S.wood += 1e5; }
   else if (k === 'bld') { S.b.jangseung = Math.min(30, S.b.jangseung + 5); for (const x of BLD_ORDER) if (x !== 'jangseung') S.b[x] = Math.min(bMax(x), S.b[x] + 5); }
   else if (k === 'hero') S.heroLv = Math.min(heroMax(), S.heroLv + 10);
