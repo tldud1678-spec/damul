@@ -33,8 +33,8 @@ const LORDS = {
   gwang: {
     name: '광개토대왕', cls: '기병', hat: '#c98a1c', body: '#f0b850', weapon: 'spear',
     range: 80, dmg: 20, rate: 0.9,
-    skill: { name: '기마 돌진', icon: '🐎', desc: '성 앞 절반의 요괴를 치고 밀어냄 (×4)' },
-    ult: { name: '철기 돌격', icon: '⚡', desc: '모든 요괴를 치고 크게 밀어냄 (×8)' },
+    skill: { name: '기마 돌진', icon: '🐎', desc: '기병이 길을 따라 멀리 달리며 요괴를 치고 밀어냄 (×4)' },
+    ult: { name: '철기 돌격', icon: '⚡', desc: '기병대가 길 끝까지 달리며 모든 요괴를 치고 크게 밀어냄 (×8)' },
     buff: '군주 공격력 +15%, 전투 보상 +20%',
     intro: '땅을 넓힌 정복 군주'
   },
@@ -71,7 +71,7 @@ function newState() {
   return {
     v: 1, lord: null, tut: 0, food: 60, wood: 60,
     b: { jangseung: 1, field: 0, lumber: 0, range: 1, barracks: 1, academy: 0 },
-    res: { atk: 0, hp: 0 }, heroLv: 1, cleared: 0, endlessBest: 0,
+    res: { atk: 0, hp: 0, spd: 0 }, heroLv: 1, cleared: 0, endlessBest: 0,
     slots: [], auto: true, speed: 1, t: Date.now()
   };
 }
@@ -92,6 +92,8 @@ let S = load();
 const atkMul = () => 1 + 0.08 * S.res.atk;
 const archerCount = () => Math.min(6, 2 + Math.floor(S.b.range / 4));
 const archerDmg = () => 5 * Math.pow(1.18, S.b.range - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1);
+// 궁병 공격 간격(초): 단계(궁병 1.0 → 노수 0.85 → 총통수 0.7) ÷ 공속 연구(+6%/Lv)
+const archerInterval = () => [1, 0.85, 0.7][archerTier()] / (1 + 0.06 * S.res.spd);
 const archerTier = (lv = S.b.range) => lv < 10 ? 0 : lv < 20 ? 1 : 2;
 const TIER_NAME = ['궁병', '노수', '총통수'];
 const TIER_WEAPON = ['bow', 'crossbow', 'gun'];
@@ -111,6 +113,7 @@ function bCost(k) {
 const resMax = () => S.b.academy * 5;
 function resCost(k) {
   const m = Math.pow(1.14, S.res[k]);
+  if (k === 'spd') return { f: Math.ceil(35 * m), w: Math.ceil(35 * m) };
   return k === 'atk' ? { f: Math.ceil(40 * m), w: Math.ceil(25 * m) } : { f: Math.ceil(25 * m), w: Math.ceil(40 * m) };
 }
 const heroMax = () => S.b.jangseung * 10;
@@ -125,7 +128,7 @@ function bDesc(k, lv) {
     case 'jangseung': return `나라 중심. 다른 건물 최대 Lv ${lv * 5}, 성 체력 ${Math.round((10 + 2 * (lv - 1)) * (1 + 0.1 * S.res.hp))}`;
     case 'field': return `식량 +${lv}/초`;
     case 'lumber': return `자원 +${lv}/초`;
-    case 'range': return `${TIER_NAME[archerTier(lv)]} ${Math.min(6, 2 + Math.floor(lv / 4))}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
+    case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) ${Math.min(6, 2 + Math.floor(lv / 4))}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
     case 'barracks': return `창병 진격 피해 ${fmt(25 * Math.pow(1.2, lv - 1) * atkMul() * (S.lord === 'yeon' ? 1.2 : 1))}`;
     case 'academy': return lv ? `연구 최대 Lv ${lv * 5}` : '지으면 연구가 열려요';
   }
@@ -284,7 +287,7 @@ function startBattle(mode, stage) {
     list: [], spawnT: 0, enemies: [], projs: [], fx: [], texts: [],
     lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 25, cdC: 0, cdS: 0, heroT: 0,
     phase: 'place', archers: [], place: [], waitT: 0, loot: { f: 0, w: 0 }, time: 0, shake: 0,
-    tutorial: S.tut === 2, heroAng: 0
+    tutorial: S.tut === 2, heroAng: 0, sweeps: []
   };
   if (mode === 'endless') { B.wave = Math.floor(S.endlessBest / 10) * 10; B.startWave = B.wave; }
   const n = archerCount();
@@ -328,7 +331,7 @@ function startFight() {
   if (B.tutorial) {
     const L = LORDS[S.lord];
     showModal(`<h2>전투 버튼 3개</h2>
-      <div class="row"><span class="k">🔱</span><span><b>① 창병 진격</b><br>성 가까이 온 요괴를 창병이 찌르고 밀어내요. (30초마다)</span></div>
+      <div class="row"><span class="k">🔱</span><span><b>① 창병 진격</b><br>창병이 길을 따라 멀리 달려나가며 요괴를 찌르고 밀어내요. (30초마다)</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 25마리를 잡으면 차오르는 궁극기!</span></div>
       <p>궁병과 군주는 알아서 활을 쏴요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
@@ -362,9 +365,24 @@ function push(e, amt) { e.d = Math.max(0, e.d - amt); }
 function useCharge() {
   if (!B || B.phase !== 'fight' || B.cdC > 0) return;
   B.cdC = 30 * cdMul();
-  const dmg = chargeDmg();
-  for (const e of B.enemies) if (!e.dead && e.d > PLEN * 0.62) { hit(e, dmg, '#ffe066'); push(e, 70); }
-  B.fx.push({ k: 'charge', t: 0, ttl: 0.9 });
+  // 창병이 성문에서 길을 거슬러 멀리(길의 약 75%) 달려가며 닿는 요괴를 찌르고 밀어냄
+  addSweep('spear', PLEN * 0.25, 300, chargeDmg(), 90, '#ffe066', 5);
+}
+// 돌격대: 길을 따라 성문 → 요괴 소굴 쪽으로 달리며, 지나가는 요괴를 한 번씩 공격
+function addSweep(kind, to, spd, dmg, pushAmt, col, n) {
+  B.sweeps.push({ kind, d: PLEN + 10, to, spd, dmg, push: pushAmt, col, n, hitSet: new Set(), fade: 0 });
+}
+function updateSweeps(dt) {
+  for (const w of B.sweeps) {
+    if (w.d > w.to) {
+      w.d = Math.max(w.to, w.d - w.spd * dt);
+      for (const e of B.enemies) {
+        if (e.dead || e.d <= 0 || w.hitSet.has(e)) continue;
+        if (Math.abs(e.d - w.d) < 26) { w.hitSet.add(e); hit(e, w.dmg, w.col); push(e, w.push); }
+      }
+    } else w.fade += dt;
+  }
+  B.sweeps = B.sweeps.filter(w => w.fade < 0.4);
 }
 function useSkill() {
   if (!B || B.phase !== 'fight' || B.cdS > 0) return;
@@ -374,8 +392,7 @@ function useSkill() {
     let tg = null; for (const e of B.enemies) if (!e.dead && e.d > 0 && (!tg || e.hp > tg.hp)) tg = e;
     if (tg) { B.fx.push({ k: 'snipe', x: tg.x, y: tg.y, t: 0, ttl: 0.35 }); hit(tg, d * 8, '#ffd54a'); }
   } else if (S.lord === 'gwang') {
-    for (const e of B.enemies) if (!e.dead && e.d > PLEN * 0.5) { hit(e, d * 4, '#ffd54a'); push(e, 60); }
-    B.fx.push({ k: 'horse', t: 0, ttl: 0.8, from: PLEN, to: PLEN * 0.5 });
+    addSweep('horse', PLEN * 0.15, 380, d * 4, 80, '#ffd54a', 3);
   } else {
     for (const e of B.enemies) if (!e.dead && Math.hypot(e.x - HERO[0], e.y - HERO[1]) < 130) hit(e, d * 5, '#ffd54a');
     B.fx.push({ k: 'slash', t: 0, ttl: 0.45 });
@@ -391,8 +408,7 @@ function useUlt() {
     for (const e of B.enemies) if (!e.dead && e.d > 0) { pts.push([e.x, e.y]); hit(e, d * 10, '#ffb300'); }
     B.fx.push({ k: 'rain', t: 0, ttl: 0.7, pts });
   } else if (S.lord === 'gwang') {
-    for (const e of B.enemies) if (!e.dead && e.d > 0) { hit(e, d * 8, '#ffb300'); push(e, 100); }
-    B.fx.push({ k: 'horse', t: 0, ttl: 1.1, from: PLEN, to: 0, many: true });
+    addSweep('horse', 0, 460, d * 8, 120, '#ffb300', 7);
   } else {
     const pts = [];
     for (const e of B.enemies) if (!e.dead && e.d > PLEN * 0.4) { pts.push([e.x, e.y]); hit(e, d * 14, '#ffb300'); }
@@ -423,7 +439,7 @@ function update(dt) {
       if (tg) {
         a.ang = Math.atan2(tg.y - a.y, tg.x - a.x);
         B.projs.push({ x: a.x, y: a.y - 6, tg, dmg: ad, spd: tier === 2 ? 700 : 430, k: tier === 2 ? 'ball' : 'arrow', a: a.ang });
-        a.t = tier === 1 ? 0.85 : 1;
+        a.t = archerInterval();
       } else a.t = 0.1;
     }
   }
@@ -436,7 +452,7 @@ function update(dt) {
       B.heroAng = Math.atan2(tg.y - HERO[1], tg.x - HERO[0]);
       if (S.lord === 'jumong') B.projs.push({ x: HERO[0], y: HERO[1] - 8, tg, dmg: heroDmg(), spd: 520, k: 'arrow', gold: true, a: B.heroAng });
       else { hit(tg, heroDmg(), '#ffe9a8'); B.fx.push({ k: 'swipe', x: tg.x, y: tg.y, t: 0, ttl: 0.2 }); }
-      B.heroT = L.rate;
+      B.heroT = L.rate / (1 + 0.06 * S.res.spd);
     } else B.heroT = 0.1;
   }
   // 투사체
@@ -448,6 +464,7 @@ function update(dt) {
     else { p.x += dx / dd * st; p.y += dy / dd * st; p.a = Math.atan2(dy, dx); }
   }
   B.projs = B.projs.filter(p => !p.done);
+  updateSweeps(dt);
   // 효과
   for (const f of B.fx) f.t += dt;
   B.fx = B.fx.filter(f => f.t < f.ttl);
@@ -459,7 +476,7 @@ function update(dt) {
   if (S.auto) {
     const al = aliveEnemies().filter(e => e.d > 0);
     const boss = al.some(e => e.type === 'imugi');
-    if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.66)) useCharge();
+    if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.45)) useCharge();
     if (B.cdS <= 0 && (al.length >= 3 || boss)) useSkill();
     if (B.gauge >= B.gMax && (al.length >= 6 || boss || al.some(e => e.d > PLEN * 0.8))) useUlt();
   }
@@ -654,6 +671,18 @@ function draw() {
     else { c.strokeStyle = p.gold ? '#f5b942' : '#6b4423'; c.lineWidth = p.gold ? 2.4 : 1.8; c.beginPath(); c.moveTo(-8, 0); c.lineTo(4, 0); c.stroke(); c.fillStyle = p.gold ? '#ffd54a' : '#aaa'; c.beginPath(); c.moveTo(7, 0); c.lineTo(2, -3); c.lineTo(2, 3); c.fill(); }
     c.restore();
   }
+  // 돌격대
+  for (const w of B.sweeps) {
+    c.globalAlpha = 1 - w.fade / 0.4;
+    for (let i = 0; i < w.n; i++) {
+      const p = posAt(w.d + i * (w.kind === 'horse' ? 20 : 14)), ox = i % 2 ? 7 : -7;
+      if (w.kind === 'horse') drawHorseRider(c, p[0] + ox, p[1], 1);
+      else chibi(c, p[0] + ox, p[1], 0.9, { body: '#c0563f', hat: '#7a2f22', weapon: 'spear' });
+    }
+    // 먼지
+    const p0 = posAt(w.d + w.n * 16); c.fillStyle = 'rgba(210,190,150,.5)'; circ(c, p0[0], p0[1] + 6, 6); circ(c, p0[0] + 5, p0[1] + 9, 4);
+    c.globalAlpha = 1;
+  }
   // 효과
   for (const f of B.fx) {
     const k = f.t / f.ttl;
@@ -713,7 +742,7 @@ function updateBattleUI() {
     let h = '';
     const al = aliveEnemies();
     if (B.gauge >= B.gMax) h = '③ 궁극기가 가득 찼어요! 눌러 보세요';
-    else if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.62)) h = '요괴가 성 가까이! ① 창병 진격!';
+    else if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.45)) h = '요괴가 다가와요! ① 창병 진격!';
     else if (B.cdS <= 0 && al.length >= 3) h = `② ${LORDS[S.lord].skill.name}을(를) 써 보세요`;
     if (h !== lastHint) { lastHint = h; setHint(h || null); }
   }
@@ -723,6 +752,8 @@ function updateSubbar() {
   $('#autobtn').classList.toggle('on', S.auto);
   $('#spdbtn').textContent = `속도 x${S.speed}`;
   $('#retbtn').textContent = B && B.mode === 'endless' ? '그만하기' : '후퇴';
+  $('#winbtn').classList.toggle('hide', !S.admin);
+  $('#winbtn').textContent = B && B.mode === 'endless' ? '+10웨이브' : '즉시 승리';
 }
 
 /* ───────── 화면 ───────── */
@@ -813,16 +844,20 @@ function renderLord() {
   let h = `<div class="lordtop"><canvas id="lordcv"></canvas><div><b>${L.name}</b> <span class="lv" style="font-size:13px;background:#ffe2a8;border-radius:99px;padding:2px 8px">Lv ${S.heroLv}</span><p>${L.cls} · ${L.intro}</p><p>군주 버프: ${L.buff}</p></div></div>`;
   h += `<div class="sec"><div class="card"><div class="ic">⬆️</div><div class="info"><b>군주 레벨</b><p>공격력 ${fmt(heroDmg())}${S.heroLv < mx ? ' → ' + fmt(heroDmg(S.heroLv + 1)) : ''} · 최대 Lv ${mx} (장승 Lv×10)</p></div>${buyBtn('hero', 'lv', heroCost(), '레벨업', S.heroLv >= mx ? '장승 Lv↑<br>필요' : null)}</div>`;
   h += `<h3>전투 기술</h3>`;
-  h += `<div class="card"><div class="ic">🔱</div><div class="info"><b>① 창병 진격</b><p>성 가까운 요괴를 찌르고 밀어냄 · 피해 ${fmt(chargeDmg())} (병영 Lv로 강해짐)</p></div></div>`;
+  h += `<div class="card"><div class="ic">🔱</div><div class="info"><b>① 창병 진격</b><p>창병이 길을 따라 멀리 달려나가며 찌르고 밀어냄 · 피해 ${fmt(chargeDmg())} (병영 Lv로 강해짐)</p></div></div>`;
   h += `<div class="card"><div class="ic">${L.skill.icon}</div><div class="info"><b>② ${L.skill.name}</b><p>${L.skill.desc}</p></div></div>`;
   h += `<div class="card"><div class="ic">${L.ult.icon}</div><div class="info"><b>③ ${L.ult.name}</b><p>${L.ult.desc} · 요괴 25마리 처치 시 충전</p></div></div>`;
   h += `<h3>태학 연구 ${S.b.academy ? `(최대 Lv ${resMax()})` : ''}</h3>`;
   if (!S.b.academy) h += `<div class="locked" style="margin-top:0">📜 나라 탭에서 「태학」을 지으면 연구가 열려요. 연구는 끝없이 올릴 수 있고, 태학 레벨이 높을수록 더 높이 올라가요.</div>`;
   else {
-    const ra = S.res.atk, rh = S.res.hp, m = resMax();
+    const ra = S.res.atk, rh = S.res.hp, rs = S.res.spd, m = resMax();
+    h += `<div class="card"><div class="ic">🏹</div><div class="info"><b>공격 속도 연구</b><span class="lv">Lv ${rs}</span><p>궁병·군주 공격 속도 +${rs * 6}% → +${(rs + 1) * 6}% (지금 ${(1 / archerInterval()).toFixed(2)}발/초)</p></div>${buyBtn('research', 'spd', resCost('spd'), '연구', rs >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
     h += `<div class="card"><div class="ic">⚔️</div><div class="info"><b>공격 연구</b><span class="lv">Lv ${ra}</span><p>모든 공격력 +${ra * 8}% → +${(ra + 1) * 8}%</p></div>${buyBtn('research', 'atk', resCost('atk'), '연구', ra >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
     h += `<div class="card"><div class="ic">🛡️</div><div class="info"><b>성벽 연구</b><span class="lv">Lv ${rh}</span><p>성 체력 +${rh * 10}% → +${(rh + 1) * 10}%</p></div>${buyBtn('research', 'hp', resCost('hp'), '연구', rh >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
   }
+  h += `<h3>저장</h3><div class="card"><div class="ic">💾</div><div class="info"><b>저장 코드</b><p>사파리와 홈 화면 앱은 저장이 따로예요. 코드를 복사해 다른 쪽에서 불러오면 이어서 할 수 있어요.</p></div></div>
+    <div style="display:flex;gap:8px"><button class="buy" style="flex:1" data-act="export">코드 복사</button><button class="buy" style="flex:1;background:#5b8fd8;box-shadow:0 3px 0 #3f6fb0" data-act="import">코드 불러오기</button></div>`;
+  if (S.admin) h += `<h3>🛠 관리자</h3><button class="buy" style="width:100%;background:#7a4fa0;box-shadow:0 3px 0 #553676" data-act="admin">관리자 메뉴 열기</button>`;
   h += `<button class="reset" data-act="reset">처음부터 다시 하기</button></div>`;
   $('#lordbody').innerHTML = h;
   drawPortrait($('#lordcv'), S.lord);
@@ -907,6 +942,10 @@ document.addEventListener('click', e => {
   else if (act === 'endless') startBattle('endless');
   else if (act === 'hero') { if (S.heroLv < heroMax() && pay(heroCost())) { S.heroLv++; save(); renderHome(); } }
   else if (act === 'research') { if (S.res[k] < resMax() && pay(resCost(k))) { S.res[k]++; save(); renderHome(); } }
+  else if (act === 'export') exportSave();
+  else if (act === 'import') importSave();
+  else if (act === 'admin') adminMenu();
+  else if (act === 'adm') adminDo(k);
   else if (act === 'reset') {
     showModal(`<h2>처음부터 다시?</h2><p>모든 진행 상황이 지워지고 군주 선택부터 다시 시작해요.</p>`,
       [{ t: '취소' }, { t: '지우기', main: true, f: () => { localStorage.removeItem(SAVE_KEY); S = newState(); boot(); } }]);
@@ -1007,6 +1046,86 @@ function frame(now) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 window.addEventListener('pagehide', save);
+
+/* ───────── 저장 코드 ───────── */
+function exportSave() {
+  save();
+  const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+  const done = ok => showModal(`<h2>💾 저장 코드</h2><p>${ok ? '복사했어요! ' : ''}다른 곳(사파리 ↔ 홈 화면 앱)에서 「코드 불러오기」에 붙여 넣으세요.</p>
+    <textarea readonly style="width:100%;height:110px;font-size:11px;border-radius:10px;border:2px solid #efdcbc;padding:6px;-webkit-user-select:text;user-select:text" onclick="this.select()">${code}</textarea>`, [{ t: '닫기', main: true }]);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => done(true), () => done(false));
+  else done(false);
+}
+function importSave() {
+  showModal(`<h2>💾 코드 불러오기</h2><p>복사해 둔 저장 코드를 붙여 넣으세요. <b>지금 진행 상황은 덮어써져요.</b></p>
+    <textarea id="impcode" style="width:100%;height:110px;font-size:12px;border-radius:10px;border:2px solid #efdcbc;padding:6px;-webkit-user-select:text;user-select:text"></textarea>`,
+    [{ t: '취소' }, { t: '불러오기', main: true, f: () => {
+      try {
+        const s = JSON.parse(decodeURIComponent(escape(atob($('#impcode').value.trim()))));
+        if (!s || s.v !== 1 || !s.lord) throw 0;
+        localStorage.setItem(SAVE_KEY, JSON.stringify(s)); S = load(); S.t = Date.now(); save(); boot();
+      } catch (e) { showModal('<h2>앗!</h2><p>코드가 올바르지 않아요. 처음부터 끝까지 다 복사됐는지 확인해 주세요.</p>', [{ t: '확인', main: true }]); }
+    } }]);
+}
+
+/* ───────── 관리자 모드 (테스트용) ─────────
+   켜는 법: ① 주소 뒤에 ?admin=1678  ② 또는 위쪽 「졸본 · 고을」 배지를 7번 연속 탭 → 비밀번호 1678
+   ※ 공개 저장소라 이 비밀번호는 코드를 보면 누구나 알 수 있어요(테스트용). */
+const ADMIN_PW = '1678';
+let natTaps = 0, natTapT = 0;
+function askAdmin() {
+  showModal(`<h2>🛠 관리자 모드</h2><p>비밀번호를 넣으세요.</p><input id="admpw" type="password" inputmode="numeric" style="width:100%;font-size:18px;padding:10px;border-radius:10px;border:2px solid #efdcbc;-webkit-user-select:text;user-select:text">`,
+    [{ t: '취소' }, { t: '확인', main: true, f: () => {
+      if ($('#admpw').value.trim() === ADMIN_PW) { S.admin = true; save(); renderHome(); adminMenu(); }
+      else showModal('<h2>비밀번호가 틀렸어요</h2>', [{ t: '확인', main: true }]);
+    } }]);
+}
+function adminMenu() {
+  const b = (k, t) => `<button class="buy" style="width:100%;margin:4px 0" data-act="adm" data-k="${k}">${t}</button>`;
+  showModal(`<h2>🛠 관리자 메뉴</h2>
+    ${b('res', '🍚🪵 식량·자원 +10만')}
+    ${b('bld', '🏯 모든 건물 +5 레벨')}
+    ${b('hero', '👑 군주 +10 레벨')}
+    ${b('research', '📜 연구 +5 레벨')}
+    ${b('clear', '⚔️ 1장 전부 클리어 (무한 웨이브 열기)')}
+    ${b('endless', '♾️ 무한 웨이브 기록 +10')}
+    ${b('time', '🌙 8시간 지난 것처럼 (방치 보상 테스트)')}
+    ${b('tut', '📖 튜토리얼 건너뛰기')}
+    ${b('off', '관리자 모드 끄기')}
+    <p style="font-size:12px;color:#8a6f55">전투 중에는 아래 「즉시 승리」 버튼이 생겨요. 금(유료 재화)은 아직 게임에 없어요.</p>`, [{ t: '닫기', main: true }]);
+}
+function adminDo(k) {
+  if (!S.admin) return;
+  if (k === 'res') { S.food += 1e5; S.wood += 1e5; }
+  else if (k === 'bld') { S.b.jangseung = Math.min(30, S.b.jangseung + 5); for (const x of BLD_ORDER) if (x !== 'jangseung') S.b[x] = Math.min(bMax(x), S.b[x] + 5); }
+  else if (k === 'hero') S.heroLv = Math.min(heroMax(), S.heroLv + 10);
+  else if (k === 'research') { if (!S.b.academy) S.b.academy = 1; for (const x of ['atk', 'hp', 'spd']) S.res[x] = Math.min(resMax(), S.res[x] + 5); }
+  else if (k === 'clear') S.cleared = 8;
+  else if (k === 'endless') S.endlessBest += 10;
+  else if (k === 'time') { closeModal(); S.t = Date.now() - OFFLINE_MAX * 1000; return; }
+  else if (k === 'tut') S.tut = 4;
+  else if (k === 'off') { S.admin = false; closeModal(); }
+  save(); renderHome();
+  if (k !== 'off') { closeModal(); addToast('적용했어요 ✓'); }
+}
+function addToast(t) {
+  const el = document.createElement('div');
+  el.textContent = t;
+  el.style.cssText = 'position:absolute;left:50%;top:70px;transform:translateX(-50%);background:#4a3422;color:#fff;padding:8px 16px;border-radius:99px;font-weight:700;z-index:60;pointer-events:none';
+  $('#app').appendChild(el); setTimeout(() => el.remove(), 1200);
+}
+function instantWin() {
+  if (!B || !S.admin || B.phase !== 'fight') return;
+  if (B.mode === 'stage') { B.enemies = []; B.list = []; endBattle(true); }
+  else { for (let i = 0; i < 10; i++) { B.enemies = []; waveCleared(); } B.enemies = []; B.list = waveList(); }
+}
+$('#rnat').addEventListener('click', () => {
+  const now = Date.now();
+  natTaps = now - natTapT < 700 ? natTaps + 1 : 1; natTapT = now;
+  if (natTaps >= 7) { natTaps = 0; if (S.admin) adminMenu(); else askAdmin(); }
+});
+$('#winbtn').onclick = instantWin;
+if (new URLSearchParams(location.search).get('admin') === ADMIN_PW && S.lord) { S.admin = true; save(); }
 
 function boot() {
   closeModal(); B = null;
