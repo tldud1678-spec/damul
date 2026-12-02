@@ -120,8 +120,8 @@ const heroMax = () => S.b.jangseung * 10;
 function heroCost() { const m = Math.pow(1.16, S.heroLv - 1); return { f: Math.ceil(30 * m), w: Math.ceil(15 * m) }; }
 const stageReward = s => Math.floor(60 * Math.pow(1.3, s - 1) * rewMul());
 const endlessReward = w => Math.floor(8 * Math.pow(1.07, w) * rewMul());
-const canPay = c => S.food >= c.f && S.wood >= c.w;
-function pay(c) { if (!canPay(c)) return false; S.food -= c.f; S.wood -= c.w; return true; }
+const canPay = c => (S.admin && S.infRes) || (S.food >= c.f && S.wood >= c.w);
+function pay(c) { if (!canPay(c)) return false; if (!(S.admin && S.infRes)) { S.food -= c.f; S.wood -= c.w; } return true; }
 
 function bDesc(k, lv) {
   switch (k) {
@@ -797,8 +797,60 @@ function costHTML(c) {
 }
 function buyBtn(act, k, c, label, disabledTxt) {
   if (disabledTxt) return `<button class="buy" disabled>${disabledTxt}</button>`;
-  return `<button class="buy" data-act="${act}" data-k="${k}" data-cf="${c.f}" data-cw="${c.w}">${label}<br><small>${costHTML(c)}</small></button>`;
+  return `<div class="buyw"><button class="buy" data-act="${act}" data-k="${k}" data-cf="${c.f}" data-cw="${c.w}">${label}<br><small>${costHTML(c)}</small></button><button class="maxb" data-act="max" data-a="${act}" data-k="${k}" data-cf="${c.f}" data-cw="${c.w}">최대로</button></div>`;
 }
+/* 레벨 올리기 (한 번) — 성공하면 true */
+function buyOnce(act, k) {
+  let ok = false;
+  if (act === 'build') { if (S.b[k] < bMax(k) && pay(bCost(k))) { S.b[k]++; ok = true; } }
+  else if (act === 'hero') { if (S.heroLv < heroMax() && pay(heroCost())) { S.heroLv++; ok = true; } }
+  else if (act === 'research') { if (S.res[k] < resMax() && pay(resCost(k))) { S.res[k]++; ok = true; } }
+  return ok;
+}
+function afterBuy(act, k) {
+  save(); renderHome();
+  if (act === 'build' && k === 'field' && S.tut === 3) {
+    S.tut = 4; save(); renderHome(); holdStop();
+    showModal(`<h2>🌾 첫 건물 완성!</h2><p>논밭이 쉬지 않고 식량을 모아요. <b>앱을 꺼 둬도 최대 8시간</b>까지 모입니다.</p>
+      <div class="row"><span class="k">🏯</span><span><b>나라</b> · 건물을 짓고 올려요. 장승 레벨이 다른 건물의 한계를 정해요.</span></div>
+      <div class="row"><span class="k">⚔️</span><span><b>출정</b> · 1장을 진행하고, 보스를 잡으면 무한 웨이브가 열려요.</span></div>
+      <div class="row"><span class="k">👑</span><span><b>군주</b> · 군주 레벨과 태학 연구로 더 강해져요.</span></div>
+      <p style="font-size:13px;color:#8a6f55">팁: 올리기 버튼을 <b>꾹 누르고 있으면</b> 연속으로 올라가고, 「최대로」는 가진 자원으로 올릴 수 있는 만큼 한 번에 올려요.</p>`,
+      [{ t: '시작!', main: true }]);
+  }
+}
+/* 꾹 누르기: 0.4초 뒤부터 점점 빠르게 연속 올리기 */
+let hold = null;
+function holdStop() { if (hold) { clearTimeout(hold.timer); hold = null; } }
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.buy[data-act]');
+  if (!b || b.disabled || !['build', 'hero', 'research'].includes(b.dataset.act)) return;
+  holdStop();
+  const act = b.dataset.act, k = b.dataset.k;
+  hold = { act, k, n: 0, fired: false, el: b };
+  const step = () => {
+    if (!hold || modalOpen) return holdStop();
+    hold.fired = true;
+    if (!buyOnce(act, k)) return holdStop();
+    // 누르는 동안에는 화면을 다시 그리지 않고(손가락 아래 버튼 유지) 레벨·비용만 바꿈
+    const lvNow = act === 'build' ? S.b[k] : act === 'hero' ? S.heroLv : S.res[k];
+    const card = b.closest('.card'), lvEl = card && card.querySelector('.lv');
+    if (lvEl) lvEl.textContent = 'Lv ' + lvNow;
+    const c = act === 'build' ? bCost(k) : act === 'hero' ? heroCost() : resCost(k);
+    b.dataset.cf = c.f; b.dataset.cw = c.w; const sm = b.querySelector('small'); if (sm) sm.innerHTML = costHTML(c);
+    refreshHome();
+    if (act === 'build' && k === 'field' && S.tut === 3) { afterBuy(act, k); return holdStop(); }
+    hold.n++;
+    hold.timer = setTimeout(step, Math.max(40, 160 - hold.n * 10));
+  };
+  hold.timer = setTimeout(step, 400);
+});
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(t => document.addEventListener(t, () => {
+  if (!hold) return;
+  const h = hold; holdStop();
+  if (h.fired) { suppressClick = Date.now(); afterBuy(h.act, h.k); }
+}, true));
+let suppressClick = 0;
 function renderHome() {
   const tutBar = $('#tutbar');
   if (S.tut === 3) { tutBar.textContent = '🌾 보상으로 「논밭」을 지어 보세요!'; tutBar.classList.remove('hide'); }
@@ -865,11 +917,12 @@ function renderLord() {
 }
 function refreshHome() {
   if (curScreen !== 'home') return;
-  $('#rf').textContent = fmt(S.food); $('#rw').textContent = fmt(S.wood);
+  const inf = S.admin && S.infRes;
+  $('#rf').textContent = inf ? '∞' : fmt(S.food); $('#rw').textContent = inf ? '∞' : fmt(S.wood);
   $('#rfr').textContent = `+${foodRate().toFixed(1).replace('.0', '')}/초`;
   $('#rwr').textContent = `+${woodRate().toFixed(1).replace('.0', '')}/초`;
   $('#rnat').textContent = `졸본 · ${nationStage()} Lv${S.b.jangseung}`;
-  document.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('no', S.food < +b.dataset.cf || S.wood < +b.dataset.cw));
+  document.querySelectorAll('[data-cf]').forEach(b => b.classList.toggle('no', !canPay({ f: +b.dataset.cf, w: +b.dataset.cw })));
 }
 
 /* 마을 그림 */
@@ -926,22 +979,16 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
   const act = b.dataset.act, k = b.dataset.k;
+  if (Date.now() - suppressClick < 400 && ['build', 'hero', 'research'].includes(act)) return; // 꾹 누르기 뒤 클릭 무시
   if (act === 'tab') setTab(b.dataset.t);
-  else if (act === 'build') {
-    if (S.b[k] >= bMax(k) || !pay(bCost(k))) return;
-    S.b[k]++; save(); renderHome();
-    if (S.tut === 3 && k === 'field') {
-      S.tut = 4; save(); renderHome();
-      showModal(`<h2>🌾 첫 건물 완성!</h2><p>논밭이 쉬지 않고 식량을 모아요. <b>앱을 꺼 둬도 최대 8시간</b>까지 모입니다.</p>
-        <div class="row"><span class="k">🏯</span><span><b>나라</b> · 건물을 짓고 올려요. 장승 레벨이 다른 건물의 한계를 정해요.</span></div>
-        <div class="row"><span class="k">⚔️</span><span><b>출정</b> · 1장을 진행하고, 보스를 잡으면 무한 웨이브가 열려요.</span></div>
-        <div class="row"><span class="k">👑</span><span><b>군주</b> · 군주 레벨과 태학 연구로 더 강해져요.</span></div>`,
-        [{ t: '시작!', main: true }]);
-    }
-  } else if (act === 'stage') startBattle('stage', +k);
+  else if (act === 'build' || act === 'hero' || act === 'research') { if (buyOnce(act, k)) afterBuy(act, k); }
+  else if (act === 'max') {
+    const a = b.dataset.a; let n = 0;
+    while (n < 500 && buyOnce(a, k)) n++;
+    if (n) { afterBuy(a, k); addToast(`+${n} 레벨!`); }
+  }
+  else if (act === 'stage') startBattle('stage', +k);
   else if (act === 'endless') startBattle('endless');
-  else if (act === 'hero') { if (S.heroLv < heroMax() && pay(heroCost())) { S.heroLv++; save(); renderHome(); } }
-  else if (act === 'research') { if (S.res[k] < resMax() && pay(resCost(k))) { S.res[k]++; save(); renderHome(); } }
   else if (act === 'export') exportSave();
   else if (act === 'import') importSave();
   else if (act === 'admin') adminMenu();
@@ -1083,6 +1130,7 @@ function askAdmin() {
 function adminMenu() {
   const b = (k, t) => `<button class="buy" style="width:100%;margin:4px 0" data-act="adm" data-k="${k}">${t}</button>`;
   showModal(`<h2>🛠 관리자 메뉴</h2>
+    ${b('inf', S.infRes ? '♾️ 자원 무한: 켜짐 (누르면 끔)' : '♾️ 자원 무한 켜기 (써도 안 줄어듦)')}
     ${b('res', '🍚🪵 식량·자원 +10만')}
     ${b('bld', '🏯 모든 건물 +5 레벨')}
     ${b('hero', '👑 군주 +10 레벨')}
@@ -1096,6 +1144,7 @@ function adminMenu() {
 }
 function adminDo(k) {
   if (!S.admin) return;
+  if (k === 'inf') { S.infRes = !S.infRes; save(); renderHome(); closeModal(); addToast(S.infRes ? '자원 무한 켜짐 ♾️' : '자원 무한 꺼짐'); return; }
   if (k === 'res') { S.food += 1e5; S.wood += 1e5; }
   else if (k === 'bld') { S.b.jangseung = Math.min(30, S.b.jangseung + 5); for (const x of BLD_ORDER) if (x !== 'jangseung') S.b[x] = Math.min(bMax(x), S.b[x] + 5); }
   else if (k === 'hero') S.heroLv = Math.min(heroMax(), S.heroLv + 10);
