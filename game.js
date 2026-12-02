@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '17'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '18'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -231,7 +231,7 @@ function distToPath(x, y) {
 }
 // 궁병 자리 12곳 (길 사이 3줄 × 3 + 아래 2 + 산 위 1). 소환 순서대로 정렬
 const SLOTS = [[120, 270], [250, 270], [185, 385], [185, 150], [120, 385], [250, 385], [120, 150], [250, 150], [185, 270], [240, 482], [298, 470], [200, 48]];
-const HPK = 24, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
+const HPK = 30, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
 /* 전방 창병: 성문 앞 길목(마지막 가로길) 옆에 서서, 지나가는 요괴를 계속 찌름(막지는 않음).
    병영 레벨로 창병 → 팽배수 → 장창진. (나중에 궁병·창병 모두 3단계면 소총병으로 합쳐져 전방에서 사격+총검) */
 const SPEAR_D = PLEN - 125, SPEAR_MAX = 10;
@@ -454,7 +454,8 @@ function hit(e, dmg, col, quiet) {
     B.gauge = Math.min(B.gMax, B.gauge + (e.type === 'imugi' ? 6 : 1));
     // 처치 전리품은 소량 (적이 많아졌으므로). 큰 보상은 스테이지 클리어/웨이브 돌파 보상
     B.loot.f += B.mode === 'stage' ? 0.2 + B.stage * 0.05 : 0.2 + B.wave * 0.02;
-    B.gr += e.type === 'imugi' ? 40 : e.type === 'dokkaebi' ? 5 : 3;
+    // 판 안 군량: 웨이브가 오를수록 처치당 군량도 늘어남 (판 밖 자원과는 무관)
+    B.gr += (e.type === 'imugi' ? 40 : e.type === 'dokkaebi' ? 5 : 3) * grMul();
     B.fx.push({ k: 'pop', x: e.x, y: e.y, t: 0, ttl: 0.35, c: e.type === 'bul' ? '#7fd3ff' : e.type === 'imugi' ? '#7be07b' : '#ff8a7a' });
   }
 }
@@ -565,7 +566,7 @@ function useUlt() {
 
 function update(dt) {
   B.time += dt;
-  B.gr += 1.5 * dt;
+  B.gr += 1.5 * dt * grMul();
   // 등장
   if (B.list.length) {
     B.spawnT -= dt;
@@ -843,7 +844,7 @@ const ZONES = {
 function unlockZone() {
   const keys = Object.keys(ZONES), k = keys[Math.floor(Math.random() * keys.length)];
   const z = B.zones.find(z => z.k === k);
-  if (z) z.lv++;
+  if (z) { z.lv++; z.left = ZONE_TIME; }
   else {
     // 다른 장판과 겹치지 않는 길 위 자리
     let d0 = 0;
@@ -851,11 +852,14 @@ function unlockZone() {
       d0 = PLEN * (0.15 + Math.random() * 0.6);
       if (!B.zones.some(o => Math.abs(o.d0 - d0) < 110)) break;
     }
-    B.zones.push({ k, d0, d1: d0 + ZONES[k].len, lv: 1, id: Math.random() });
+    B.zones.push({ k, d0, d1: d0 + ZONES[k].len, lv: 1, id: Math.random(), left: ZONE_TIME });
   }
   const lv = z ? z.lv : 1;
   B.fx.push({ k: 'banner', t: 0, ttl: 1.8, txt: `${ZONES[k].icon} ${ZONES[k].name}${lv > 1 ? ' 강화 Lv' + lv : ' 열림!'}` });
 }
+const ZONE_TIME = 45;
+// 군량 배율: 스테이지는 웨이브마다 +20%, 무한 웨이브는 웨이브마다 +8%
+const grMul = () => B.mode === 'stage' ? 1 + 0.2 * B.wave : 1 + 0.08 * B.wave;
 const inZone = (e, z) => e.d >= z.d0 && e.d <= z.d1;
 function zoneSlow(e) {
   if (!B.zones.length) return 1;
@@ -864,6 +868,9 @@ function zoneSlow(e) {
 }
 function updateZones(dt) {
   if (!B.zones.length) return;
+  // 장판은 45초 뒤 사라짐 (같은 장판이 또 나오면 시간 다시 45초)
+  for (const z of B.zones) z.left = (z.left ?? ZONE_TIME) - dt;
+  B.zones = B.zones.filter(z => z.left > 0);
   const base = 20 * Math.pow(1.08, B.wave); // 지금 웨이브 요괴 체력 기준
   for (const z of B.zones) {
     // 폭탄: 요괴가 밟으면 터져 주변에 큰 피해 (3초마다 재장전, 같은 장판이 또 나오면 범위·피해 증가)
@@ -907,6 +914,9 @@ function drawZone(c, z, t) {
   const m = posAt((z.d0 + z.d1) / 2);
   c.font = '14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(Z.icon, m[0], m[1]);
   if (z.lv > 1) { c.font = 'bold 10px sans-serif'; c.fillStyle = '#fff'; c.fillText('Lv' + z.lv, m[0] + 14, m[1] - 10); }
+  // 남은 시간 (초) — 10초 이하면 깜빡임
+  const left = Math.ceil(z.left ?? ZONE_TIME);
+  if (left > 10 || Math.sin(t * 10) > 0) { c.font = 'bold 11px sans-serif'; c.fillStyle = 'rgba(0,0,0,.55)'; c.fillText(left + '초', m[0] + 1, m[1] + 15); c.fillStyle = '#fff'; c.fillText(left + '초', m[0], m[1] + 14); }
   c.restore();
 }
 function drawSiegeCart(c, x, y, tier, charge) {
@@ -1097,7 +1107,9 @@ function updateBattleUI() {
   $('#lbA').textContent = B.upAtk ? `공격 ${B.upAtk}단계` : '궁병 공격↑';
   $('#lbS').textContent = B.upSpd ? `공속 ${B.upSpd}단계` : '궁병 공속↑';
   set('#sk2', B.cdS / cS, B.cdS > 0 ? Math.ceil(B.cdS) : '', B.cdS <= 0 && !S.auto);
-  set('#sk3', B.gauge / B.gMax, B.gauge < B.gMax ? `${B.gauge}/${B.gMax}` : '', B.gauge >= B.gMax);
+  set('#sk3', 0, '', B.gauge >= B.gMax);
+  $('#gfill').style.width = (B.gauge / B.gMax * 100) + '%';
+  $('#gtxt').textContent = B.gauge >= B.gMax ? '준비 완료!' : `처치 ${B.gauge}/${B.gMax}`;
   if (B.tutorial) {
     let h = '';
     const al = aliveEnemies();
