@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '11'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '12'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -42,7 +42,7 @@ const LORDS = {
   yeon: {
     name: '연개소문', cls: '전사', hat: '#a82a24', body: '#e05a4f', weapon: 'sword',
     range: 65, dmg: 24, rate: 0.9,
-    skill: { name: '칼바람', icon: '🌀', desc: '군주 주변 요괴를 한꺼번에 벰 (×5)' },
+    skill: { name: '칼바람', icon: '🌀', desc: '군주 주변 요괴를 한꺼번에 벰 (×3.5)' },
     ult: { name: '다섯 자루 칼', icon: '🗡️', desc: '성 가까운 요괴 전부에게 큰 피해 (×14)' },
     buff: '창병 진격 피해 +20%, 스킬 대기시간 -10%',
     intro: '다섯 자루 칼을 찬 대막리지'
@@ -271,7 +271,8 @@ function updateSiege(dt) {
 }
 const SPLASH_R = [22, 26, 32]; // 궁병·노수·총통수 광역 반경
 const CH_MAX_ARCHERS = 12; // 1장 최대 궁병 부대 (장마다 늘릴 예정)
-const HERO = [118, 494];
+const HERO_HOME = [118, 494];
+const HERO = [118, 494]; // 군주 현재 위치 (전투 중 자유 이동)
 const BASE = [180, 530];
 const ARCH_RANGE = 118;
 
@@ -401,6 +402,7 @@ function startFight() {
   B.phase = 'fight';
   S.slots = B.place.slice();
   B.spears = []; for (let i = 0; i < spearStart(); i++) addSpearUnit();
+  HERO[0] = HERO_HOME[0]; HERO[1] = HERO_HOME[1]; B.moveTo = null; B.manualT = 0;
   B.archers = B.place.map(i => ({ i, x: SLOTS[i][0], y: SLOTS[i][1], t: Math.random() * 0.4, ang: -Math.PI / 2 }));
   $('#placebar').classList.add('hide'); $('#fightbar').classList.remove('hide');
   setHint(null);
@@ -414,7 +416,7 @@ function startFight() {
       <div class="row"><span class="k">🎆</span><span><b>신기전</b> (왼쪽 아래 수레)<br>8초마다 요괴가 가장 많이 몰린 곳에 불화살을 퍼부어요. 자동이에요.</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 40마리를 잡으면 차오르는 궁극기!</span></div>
-      <p>궁병과 군주는 알아서 활을 쏴요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
+      <p>👑 <b>군주는 화면을 탭한 곳으로 움직여요.</b> 요괴가 몰린 곳으로 보내 싸우게 하세요. 궁병과 군주는 알아서 공격해요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
       [{ t: '튜토리얼 건너뛰기', f: () => { B.tutorial = false; S.tut = 4; S.auto = true; save(); setHint(null); updateSubbar(); } }, { t: '알겠어요!', main: true }]);
   }
 }
@@ -512,7 +514,7 @@ function useSkill() {
   } else if (S.lord === 'gwang') {
     addSweep('horse', PLEN * 0.55, 380, d * 1.5, 25, '#ffd54a', 3);
   } else {
-    for (const e of B.enemies) if (!e.dead && Math.hypot(e.x - HERO[0], e.y - HERO[1]) < 130) hit(e, d * 5, '#ffd54a');
+    for (const e of B.enemies) if (!e.dead && Math.hypot(e.x - HERO[0], e.y - HERO[1]) < 110) hit(e, d * 3.5, '#ffd54a');
     B.fx.push({ k: 'slash', t: 0, ttl: 0.45 });
   }
 }
@@ -567,8 +569,27 @@ function update(dt) {
       } else a.t = 0.1;
     }
   }
-  // 군주
+  // 군주 이동: 탭한 곳으로 이동. 자동 전투면 (최근 6초 동안 직접 움직이지 않았을 때) 요괴가 몰린 곳으로
   const L = LORDS[S.lord];
+  B.manualT = Math.max(0, (B.manualT || 0) - dt);
+  if (S.auto && B.manualT <= 0) {
+    B.autoMoveT = (B.autoMoveT || 0) - dt;
+    if (B.autoMoveT <= 0) {
+      B.autoMoveT = 0.8;
+      const al = B.enemies.filter(e => !e.dead && e.d > PLEN * 0.3);
+      if (al.length) {
+        // 성에 가장 가까운 무리 쪽으로, 사거리 70% 거리에 섬
+        const tg = al.reduce((a, b) => b.d > a.d ? b : a);
+        const dx = HERO[0] - tg.x, dy = HERO[1] - tg.y, dd = Math.hypot(dx, dy) || 1, want = L.range * 0.7;
+        if (dd > L.range * 0.9) B.moveTo = [tg.x + dx / dd * want, tg.y + dy / dd * want];
+      }
+    }
+  }
+  if (B.moveTo) {
+    const dx = B.moveTo[0] - HERO[0], dy = B.moveTo[1] - HERO[1], dd = Math.hypot(dx, dy), st = 130 * dt;
+    if (dd <= st) { HERO[0] = B.moveTo[0]; HERO[1] = B.moveTo[1]; B.moveTo = null; }
+    else { HERO[0] += dx / dd * st; HERO[1] += dy / dd * st; B.heroAng = Math.atan2(dy, dx); B.walk = (B.walk || 0) + dt; }
+  }
   B.heroT -= dt;
   if (B.heroT <= 0) {
     const tg = targetIn(HERO[0], HERO[1], L.range);
@@ -836,7 +857,8 @@ function draw() {
   for (const a of archers) chibi(c, a.x, a.y, 1, { body: tier === 2 ? '#4a7a4a' : tier === 1 ? '#6a8fb5' : '#7fb3e0', hat: tier === 2 ? '#2f4f2f' : '#3b5f8a', weapon: TIER_WEAPON[tier], flip: Math.cos(a.ang) < -0.2 });
   // 군주
   c.fillStyle = 'rgba(255,215,90,.5)'; ell(c, HERO[0], HERO[1] + 12, 16, 6);
-  chibi(c, HERO[0], HERO[1], 1.35, Object.assign(lordLook(S.lord), { flip: Math.cos(B.heroAng) < -0.2 }));
+  if (B.moveTo) { c.strokeStyle = 'rgba(255,215,90,.8)'; c.lineWidth = 2; c.beginPath(); c.arc(B.moveTo[0], B.moveTo[1], 8 + Math.sin(t * 8) * 2, 0, Math.PI * 2); c.stroke(); }
+  chibi(c, HERO[0], HERO[1] - (B.moveTo ? Math.abs(Math.sin((B.walk || 0) * 12)) * 3 : 0), 1.35, Object.assign(lordLook(S.lord), { flip: Math.cos(B.heroAng) < -0.2 }));
   // 투사체
   for (const p of B.projs) {
     c.save(); c.translate(p.x, p.y); c.rotate(p.a || 0);
@@ -890,7 +912,7 @@ function draw() {
       const n = f.many ? 6 : 3;
       for (let i = 0; i < n; i++) { const p = posAt(d + i * 18); drawHorseRider(c, p[0] + (i % 2 ? 7 : -7), p[1], 1); }
     } else if (f.k === 'slash') {
-      c.strokeStyle = `rgba(255,120,90,${1 - k})`; c.lineWidth = 10 * (1 - k) + 2; c.beginPath(); c.arc(HERO[0], HERO[1], 30 + 100 * k, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = `rgba(255,120,90,${1 - k})`; c.lineWidth = 10 * (1 - k) + 2; c.beginPath(); c.arc(HERO[0], HERO[1], 30 + 80 * k, 0, Math.PI * 2); c.stroke();
     } else if (f.k === 'rain') {
       c.strokeStyle = '#ffcf3f'; c.lineWidth = 2.5;
       for (const p of f.pts) for (let j = 0; j < 3; j++) { const yy = p[1] - 60 * (1 - k) - j * 12; c.beginPath(); c.moveTo(p[0] + j * 4 - 4, yy - 12); c.lineTo(p[0] + j * 4 - 4, yy); c.stroke(); }
@@ -1209,9 +1231,16 @@ document.addEventListener('click', e => {
 function setupBattleInput() {
   cv = $('#cv'); ctx = cv.getContext('2d');
   cv.addEventListener('pointerdown', e => {
-    if (!B || B.phase !== 'place') return;
+    if (!B) return;
     const r = cv.getBoundingClientRect();
     const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
+    if (B.phase === 'fight') {
+      // 군주를 탭한 곳으로 이동 (6초 동안은 자동 이동보다 우선)
+      B.moveTo = [Math.max(12, Math.min(W - 12, x)), Math.max(60, Math.min(505, y))];
+      B.manualT = 6;
+      return;
+    }
+    if (B.phase !== 'place') return;
     const i = SLOTS.findIndex(s => Math.hypot(s[0] - x, s[1] - y) < 26);
     if (i < 0) return;
     const at = B.place.indexOf(i);
