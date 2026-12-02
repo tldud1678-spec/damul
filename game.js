@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '13'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '14'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -56,7 +56,7 @@ const BLD = {
   lumber:    { name: '벌목장', icon: '🪓', f: 25, w: 0, mult: 1.5 },
   range:     { name: '활터', icon: '🏹', f: 25, w: 20, mult: 1.45 },
   barracks:  { name: '병영', icon: '🔱', f: 30, w: 20, mult: 1.45 },
-  siege:     { name: '신기전', icon: '🎆', f: 40, w: 40, mult: 1.5 },
+  siege:     { name: '공성 무기', icon: '🎆', f: 40, w: 40, mult: 1.5 },
   academy:   { name: '태학', icon: '📜', f: 50, w: 50, mult: 1.5 }
 };
 
@@ -138,7 +138,7 @@ function bDesc(k, lv) {
     case 'lumber': return `자원 +${lv}/초`;
     case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) 광역, 시작 ${archerCount(lv)}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
     case 'barracks': return `${SPEAR_NAME[spearTier(lv)]} 찌르기 ${fmt(9 * Math.pow(1.2, lv - 1))} · 기병 돌격 ${fmt(25 * Math.pow(1.2, lv - 1) * 1.6)}`;
-    case 'siege': return `${lv >= 20 ? '대포(천자총통)' : '신기전'} 8초마다 넓은 범위 폭격, 피해 ${fmt(siegeDmg(lv))}`;
+    case 'siege': return `${SIEGE_NAME[siegeTier(lv)]}: ${SIEGE_DESC[siegeTier(lv)]}, 피해 ${fmt(siegeDmg(lv))} (10Lv 신기전, 20Lv 대포)`;
     case 'academy': return lv ? `연구 최대 Lv ${lv * 5}` : '지으면 연구가 열려요';
   }
 }
@@ -241,9 +241,12 @@ const spearDmg = () => 9 * Math.pow(1.2, S.b.barracks - 1) * atkMul() * (S.lord 
 const spearStart = () => Math.min(SPEAR_MAX, 2 + Math.floor(S.b.barracks / 10));
 /* 신기전 (주둔지 공성병기, 자동): 8초마다 요괴가 가장 많이 몰린 곳에 불화살 다발 → 넓은 범위 큰 피해.
    신기전 건물 20레벨부터 대포(천자총통)로 바뀌어 범위가 더 넓어짐 */
-const SIEGE_POS = [42, 498], SIEGE_CD = 8;
-const siegeDmg = (lv = S.b.siege) => 30 * Math.pow(1.2, lv - 1) * atkMul();
-const siegeR = () => S.b.siege >= 20 ? 80 : 62;
+const SIEGE_POS = [42, 498];
+const SIEGE_NAME = ['망루', '신기전', '대포'], SIEGE_DESC = ['4초마다 화살 6발', '7초마다 불화살 다발, 작은 폭발', '8초마다 포탄, 큰 폭발'];
+const siegeTier = (lv = S.b.siege) => lv < 10 ? 0 : lv < 20 ? 1 : 2;
+const siegeCD = () => [4, 7, 8][siegeTier()];
+const siegeDmg = (lv = S.b.siege) => 30 * Math.pow(1.2, lv - 1) * atkMul() * [1, 1, 1.5][siegeTier(lv)];
+const siegeR = () => siegeTier() === 2 ? 80 : 42;
 function updateSiege(dt) {
   B.siegeT -= dt;
   for (const sh of B.siegeShots) {
@@ -258,16 +261,25 @@ function updateSiege(dt) {
   }
   B.siegeShots = B.siegeShots.filter(sh => !sh.done);
   if (B.siegeT > 0) return;
-  // 가장 많이 몰린 곳 찾기
   const al = B.enemies.filter(e => !e.dead && e.d > 0);
+  // 1단계 망루: 성에 가까운 요괴들에게 화살 6발
+  if (siegeTier() === 0) {
+    if (!al.length) { B.siegeT = 0.5; return; }
+    al.sort((a, b) => b.d - a.d);
+    const dmg = siegeDmg() * 0.4;
+    for (let i = 0; i < 6; i++) { const tg = al[i % Math.min(al.length, 6)]; B.projs.push({ x: SIEGE_POS[0], y: SIEGE_POS[1] - 40, tg, dmg, spd: 480 + i * 30, k: 'arrow', a: -1 }); }
+    B.siegeT = siegeCD();
+    return;
+  }
+  // 2·3단계: 가장 많이 몰린 곳 찾기
   if (al.length < 3) { B.siegeT = 0.5; return; }
   const r = siegeR(); let best = null, bestN = 0;
   for (const e of al) { let n = 0; for (const o of al) if (Math.abs(o.x - e.x) < r && Math.abs(o.y - e.y) < r && Math.hypot(o.x - e.x, o.y - e.y) < r) n++; if (n > bestN) { bestN = n; best = e; } }
   // 0.9초 뒤 도착하므로 조금 앞을 노림
   const p = posAt(best.d + best.spd * 0.9);
   B.siegeShots.push({ x: p[0], y: p[1], r, t: 0.9 });
-  B.fx.push({ k: 'rockets', x: p[0], y: p[1], t: 0, ttl: 0.9, cannon: S.b.siege >= 20 });
-  B.siegeT = SIEGE_CD;
+  B.fx.push({ k: 'rockets', x: p[0], y: p[1], t: 0, ttl: 0.9, cannon: siegeTier() === 2 });
+  B.siegeT = siegeCD();
 }
 const SPLASH_R = [22, 26, 32]; // 궁병·노수·총통수 광역 반경
 const CH_MAX_ARCHERS = 12; // 1장 최대 궁병 부대 (장마다 늘릴 예정)
@@ -413,7 +425,7 @@ function startFight() {
     showModal(`<h2>전투 버튼</h2>
       <div class="row"><span class="k">🏹</span><span><b>궁병 추가</b><br>요괴를 잡으면 군량🍙이 쌓여요. 눌러서 궁병을 한 부대씩 늘리세요! (최대 ${CH_MAX_ARCHERS}부대)</span></div>
       <div class="row"><span class="k">🛒</span><span><b>군량 상점</b> (아랫줄)<br>🔱 창병은 성문 앞 길목에 서서 지나가는 요괴를 계속 찔러요(최대 6명). 🐎 기병은 길을 따라 돌격해요. ⚔️💨 궁병 공격력·공속도 이번 판 동안 올릴 수 있어요. 살수록 비싸져요.</span></div>
-      <div class="row"><span class="k">🎆</span><span><b>신기전</b> (왼쪽 아래 수레)<br>8초마다 요괴가 가장 많이 몰린 곳에 불화살을 퍼부어요. 자동이에요.</span></div>
+      <div class="row"><span class="k">🎆</span><span><b>공성 무기</b> (왼쪽 아래)<br>망루 → 신기전(10Lv, 작은 폭발) → 대포(20Lv, 큰 폭발)로 바뀌며 자동으로 쏴요.</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
       <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 40마리를 잡으면 차오르는 궁극기!</span></div>
       <p>👑 <b>군주는 화면을 탭한 곳으로 움직여요.</b> 요괴가 몰린 곳으로 보내 싸우게 하세요. 궁병과 군주는 알아서 공격해요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
@@ -596,7 +608,7 @@ function update(dt) {
     const tg = targetIn(HERO[0], HERO[1], L.range);
     if (tg) {
       B.heroAng = Math.atan2(tg.y - HERO[1], tg.x - HERO[0]);
-      if (S.lord === 'jumong') B.projs.push({ x: HERO[0], y: HERO[1] - 8, tg, dmg: heroDmg(), spd: 520, k: 'arrow', gold: true, a: B.heroAng });
+      if (S.lord === 'jumong') B.projs.push({ x: HERO[0], y: HERO[1] - 8, tg, dmg: heroDmg(), spd: 520, k: 'arrow', gold: true, a: B.heroAng, splash: 34 });
       else { hit(tg, heroDmg(), '#ffe9a8'); B.fx.push({ k: 'swipe', x: tg.x, y: tg.y, t: 0, ttl: 0.2 }); }
       B.heroT = L.rate / (1 + 0.06 * S.res.spd);
     } else B.heroT = 0.1;
@@ -850,8 +862,20 @@ function drawZone(c, z, t) {
   if (z.lv > 1) { c.font = 'bold 10px sans-serif'; c.fillStyle = '#fff'; c.fillText('Lv' + z.lv, m[0] + 14, m[1] - 10); }
   c.restore();
 }
-function drawSiegeCart(c, x, y, cannon, charge) {
+function drawSiegeCart(c, x, y, tier, charge) {
+  const cannon = tier === 2;
   c.save(); c.translate(x, y);
+  if (tier === 0) {
+    // 망루: 나무 기둥 위 지붕 있는 망대 + 궁수
+    c.fillStyle = 'rgba(0,0,0,.18)'; ell(c, 0, 14, 18, 4);
+    c.strokeStyle = '#7a5230'; c.lineWidth = 3; c.beginPath(); c.moveTo(-11, 12); c.lineTo(-8, -22); c.moveTo(11, 12); c.lineTo(8, -22); c.moveTo(-10, 0); c.lineTo(10, -12); c.moveTo(10, 0); c.lineTo(-10, -12); c.stroke();
+    c.fillStyle = '#9b6b43'; rr(c, -14, -26, 28, 6, 2); c.fill();
+    chibi(c, 0, -36, 0.7, { body: '#7fb3e0', hat: '#3b5f8a', weapon: 'bow' });
+    c.fillStyle = '#a8322c'; c.beginPath(); c.moveTo(-17, -46); c.quadraticCurveTo(0, -52, 17, -46); c.lineTo(10, -56); c.lineTo(-10, -56); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(0,0,0,.35)'; rr(c, -16, -64, 32, 5, 2.5); c.fill();
+    c.fillStyle = charge >= 1 ? '#ff9e2c' : '#ffd36a'; rr(c, -16, -64, 32 * Math.min(1, charge), 5, 2.5); c.fill();
+    c.restore(); return;
+  }
   c.fillStyle = 'rgba(0,0,0,.18)'; ell(c, 0, 14, 20, 4);
   c.fillStyle = '#8a5a2b'; rr(c, -18, 0, 36, 9, 3); c.fill();
   c.fillStyle = '#5b3a1e'; circ(c, -11, 11, 5); circ(c, 11, 11, 5); c.fillStyle = '#c9a26b'; circ(c, -11, 11, 2); circ(c, 11, 11, 2);
@@ -897,7 +921,7 @@ function draw() {
   // 장판
   for (const z of B.zones) drawZone(c, z, t);
   // 신기전 수레
-  drawSiegeCart(c, SIEGE_POS[0], SIEGE_POS[1], S.b.siege >= 20, B.phase === 'fight' ? 1 - Math.max(0, B.siegeT) / SIEGE_CD : 0);
+  drawSiegeCart(c, SIEGE_POS[0], SIEGE_POS[1], siegeTier(), B.phase === 'fight' ? 1 - Math.max(0, B.siegeT) / siegeCD() : 0);
   // 전방 창병
   if (B.spears && B.spears.length) {
     // 길(가로, y=440) 위쪽 줄에 늘어서서 아래로 찌르기
