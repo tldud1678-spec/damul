@@ -5,14 +5,15 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '21'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '22'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
+// 큰 숫자는 한국식 단위로: 1.2만, 14.9억, 3.1조, 2.5경
 function fmt(n) {
+  if (!isFinite(n)) return '∞';
   n = Math.floor(n);
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+  const units = [[1e16, '경'], [1e12, '조'], [1e8, '억'], [1e4, '만']];
+  for (const [v, u] of units) if (n >= v) { const x = n / v; return (x >= 100 ? Math.floor(x) : x.toFixed(1).replace('.0', '')) + u; }
   return '' + n;
 }
 function fmtTime(sec) {
@@ -1082,7 +1083,7 @@ let lastHint = '';
 function updateBattleUI() {
   $('#bwave').textContent = B.mode === 'stage' ? `웨이브 ${Math.min(B.wave + 1, B.waves)}/${B.waves}` : `웨이브 ${B.wave + 1} · 최고 ${S.endlessBest}`;
   $('#blives').textContent = `❤️ ${B.lives}/${B.maxLives}`;
-  $('#bgr').textContent = S.admin && S.infGr ? '🍙 군량 ∞' : `🍙 군량 ${Math.floor(B.gr || 0)}`;
+  $('#bgr').textContent = S.admin && S.infGr ? '🍙 군량 ∞' : `🍙 군량 ${fmt(B.gr || 0)}`;
   $('#bult').textContent = B.gauge >= B.gMax ? '⚡ 궁극기 준비 완료!' : `⚡ 궁극기 ${B.gauge}/${B.gMax}`;
   $('#bult').classList.toggle('full', B.gauge >= B.gMax);
   if (B.phase !== 'fight') return;
@@ -1095,11 +1096,11 @@ function updateBattleUI() {
   const cC = 30 * cdMul(), cS = 12 * cdMul();
   const n = B.archers.length, sc = summonCost(n), full = n >= CH_MAX_ARCHERS;
   set('#sk0', full ? 0 : Math.max(0, 1 - B.gr / sc), '', !full && B.gr >= sc && !S.auto);
-  $('#sk0l').textContent = full ? `최대 ${n}부대` : S.admin && S.infGr ? `🍙${sc}` : `🍙${Math.floor(B.gr)}/${sc}`;
+  $('#sk0l').textContent = full ? `최대 ${n}부대` : S.admin && S.infGr ? `🍙${fmt(sc)}` : `🍙${fmt(B.gr)}/${fmt(sc)}`;
   $('#sk0n').textContent = `${n}/${CH_MAX_ARCHERS}`;
   const shop = (id, prId, k, cd) => {
     const el = $(id), ok = canShop(k) && !(cd > 0);
-    $(prId).textContent = `🍙${shopCost[k]()}`;
+    $(prId).textContent = `🍙${fmt(shopCost[k]())}`;
     el.classList.toggle('no', !ok); el.classList.toggle('ready', ok && !S.auto);
   };
   shop('#sk1', '#pr1', 'spear', B.spears.length >= SPEAR_MAX ? 1 : 0);
