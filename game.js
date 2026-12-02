@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '15'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '16'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -592,7 +592,9 @@ function update(dt) {
       const al = B.enemies.filter(e => !e.dead && e.d > PLEN * 0.3);
       if (al.length) {
         // 성에 가장 가까운 무리 쪽으로, 사거리 70% 거리에 섬
-        const tg = al.reduce((a, b) => b.d > a.d ? b : a);
+        // 보스가 있으면 보스 쪽으로, 없으면 성에 가장 가까운 요괴 쪽으로
+        const boss = al.find(e => e.type === 'imugi');
+        const tg = boss || al.reduce((a, b) => b.d > a.d ? b : a);
         const dx = HERO[0] - tg.x, dy = HERO[1] - tg.y, dd = Math.hypot(dx, dy) || 1, want = L.range * 0.7;
         if (dd > L.range * 0.9) B.moveTo = [tg.x + dx / dd * want, tg.y + dy / dd * want];
       }
@@ -605,7 +607,9 @@ function update(dt) {
   }
   B.heroT -= dt;
   if (B.heroT <= 0) {
-    const tg = targetIn(HERO[0], HERO[1], L.range);
+    // 사거리 안에 보스가 있으면 보스부터
+    const bossIn = B.enemies.find(e => !e.dead && e.d > 0 && e.type === 'imugi' && Math.hypot(e.x - HERO[0], e.y - HERO[1]) <= L.range);
+    const tg = bossIn || targetIn(HERO[0], HERO[1], L.range);
     if (tg) {
       B.heroAng = Math.atan2(tg.y - HERO[1], tg.x - HERO[0]);
       if (S.lord === 'jumong') B.projs.push({ x: HERO[0], y: HERO[1] - 8, tg, dmg: heroDmg(), spd: 520, k: 'arrow', gold: true, a: B.heroAng, splash: 34 });
@@ -810,7 +814,9 @@ const ZONES = {
   poison: { name: '독 장판', icon: '☠️', col: '120,200,80', len: 90 },
   fire:   { name: '불 장판', icon: '🔥', col: '255,110,40', len: 70 },
   wind:   { name: '바람 장판', icon: '🌪️', col: '170,230,255', len: 50 },
-  ice:    { name: '얼음 장판', icon: '❄️', col: '120,190,255', len: 90 }
+  ice:    { name: '얼음 장판', icon: '❄️', col: '120,190,255', len: 90 },
+  bomb:   { name: '폭탄 장판', icon: '💣', col: '90,80,90', len: 40 },
+  burst:  { name: '즉발 폭발 장판', icon: '💥', col: '255,80,80', len: 60 }
 };
 function unlockZone() {
   const keys = Object.keys(ZONES), k = keys[Math.floor(Math.random() * keys.length)];
@@ -838,11 +844,30 @@ function updateZones(dt) {
   if (!B.zones.length) return;
   const base = 20 * Math.pow(1.08, B.wave); // 지금 웨이브 요괴 체력 기준
   for (const z of B.zones) {
+    // 폭탄: 요괴가 밟으면 터져 주변에 큰 피해 (3초마다 재장전, 같은 장판이 또 나오면 범위·피해 증가)
+    if (z.k === 'bomb') {
+      z.cd = Math.max(0, (z.cd || 0) - dt);
+      if (z.cd <= 0 && B.enemies.some(e => !e.dead && inZone(e, z))) {
+        z.cd = 3;
+        const m = posAt((z.d0 + z.d1) / 2), r = 50 + 10 * z.lv;
+        for (const e of B.enemies) if (!e.dead && e.d > 0 && Math.hypot(e.x - m[0], e.y - m[1]) < r) hit(e, base * 3 * z.lv, '#ff6a1a', true);
+        B.fx.push({ k: 'blast', x: m[0], y: m[1], r, t: 0, ttl: 0.5 }); B.shake = Math.max(B.shake, 0.15);
+      }
+      continue;
+    }
     for (const e of B.enemies) {
       if (e.dead || !inZone(e, z)) continue;
       if (z.k === 'poison' || z.k === 'fire') {
         e.zt = (e.zt || 0) + dt;
         if (e.zt >= 0.5) { e.zt = 0; hit(e, base * (z.k === 'fire' ? 0.45 : 0.3) * z.lv, z.k === 'fire' ? '#ff8a3a' : '#9be06b', true); }
+      } else if (z.k === 'burst') {
+        // 즉발: 요괴가 닿는 순간 그 자리에서 작게 터짐 (요괴마다 한 번)
+        if (e.burstId !== z.id) {
+          e.burstId = z.id;
+          const r = 30 + 5 * z.lv;
+          for (const o of B.enemies) if (!o.dead && o.d > 0 && Math.hypot(o.x - e.x, o.y - e.y) < r) hit(o, base * 0.8 * z.lv, '#ff5a5a', true);
+          if (B.fx.length < 120) B.fx.push({ k: 'blast', x: e.x, y: e.y, r, t: 0, ttl: 0.3 });
+        }
       } else if (z.k === 'wind') {
         // 장판에 들어올 때마다 한 번 뒤로 날려 보냄 (요괴마다 2초에 한 번)
         if (!e.windT || B.time - e.windT > 2) { e.windT = B.time; push(e, 60 + 20 * z.lv); }
