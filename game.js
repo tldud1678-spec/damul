@@ -5,6 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
+const VERSION = '4'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -910,6 +911,7 @@ function renderLord() {
   h += `<h3>저장</h3><div class="card"><div class="ic">💾</div><div class="info"><b>저장 코드</b><p>사파리와 홈 화면 앱은 저장이 따로예요. 코드를 복사해 다른 쪽에서 불러오면 이어서 할 수 있어요.</p></div></div>
     <div style="display:flex;gap:8px"><button class="buy" style="flex:1" data-act="export">코드 복사</button><button class="buy" style="flex:1;background:#5b8fd8;box-shadow:0 3px 0 #3f6fb0" data-act="import">코드 불러오기</button></div>`;
   if (S.admin) h += `<h3>🛠 관리자</h3><button class="buy" style="width:100%;background:#7a4fa0;box-shadow:0 3px 0 #553676" data-act="admin">관리자 메뉴 열기</button>`;
+  h += `<button class="buy" style="width:100%;margin-top:14px;background:#8a6f55;box-shadow:0 3px 0 #5b4a38" data-act="update">🔄 새 버전 확인 (지금 버전 ${VERSION})</button>`;
   h += `<button class="reset" data-act="reset">처음부터 다시 하기</button></div>`;
   $('#lordbody').innerHTML = h;
   drawPortrait($('#lordcv'), S.lord);
@@ -989,6 +991,7 @@ document.addEventListener('click', e => {
   }
   else if (act === 'stage') startBattle('stage', +k);
   else if (act === 'endless') startBattle('endless');
+  else if (act === 'update') checkUpdate(true);
   else if (act === 'export') exportSave();
   else if (act === 'import') importSave();
   else if (act === 'admin') adminMenu();
@@ -1176,6 +1179,23 @@ $('#rnat').addEventListener('click', () => {
 $('#winbtn').onclick = instantWin;
 if (new URLSearchParams(location.search).get('admin') === ADMIN_PW && S.lord) { S.admin = true; save(); }
 
+/* ───────── 새 버전 확인 (홈 화면 앱 캐시 대비) ───────── */
+let updShown = false;
+async function checkUpdate(manual) {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    if (j.v && j.v !== VERSION) {
+      if (!manual && (updShown || modalOpen)) return;
+      updShown = true;
+      showModal(`<h2>✨ 새 버전이 나왔어요</h2><p style="text-align:center">지금 버전 ${VERSION} → 새 버전 ${j.v}<br>진행 상황은 그대로 이어져요.</p>`,
+        [{ t: '나중에' }, { t: '업데이트', main: true, f: () => reloadTo(j.v) }]);
+    } else if (manual) showModal(`<h2>최신 버전이에요 ✓</h2><p style="text-align:center">버전 ${VERSION}</p>`, [{ t: '확인', main: true }]);
+  } catch (e) { if (manual) showModal('<h2>확인 실패</h2><p>인터넷 연결을 확인해 주세요.</p>', [{ t: '확인', main: true }]); }
+}
+function reloadTo(v) { save(); location.replace(location.pathname + '?v=' + v + '&t=' + Date.now()); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !B) checkUpdate(false); });
+
 function boot() {
   closeModal(); B = null;
   if (!S.lord || S.tut === 0) { picked = null; showScreen('pick'); renderPick(); return; }
@@ -1184,5 +1204,6 @@ function boot() {
 }
 setupBattleInput();
 boot();
+setTimeout(() => checkUpdate(false), 1500);
 accrue();
 requestAnimationFrame(frame);
