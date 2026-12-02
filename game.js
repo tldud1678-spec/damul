@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '6'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '7'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -100,9 +100,9 @@ const TIER_NAME = ['궁병', '노수', '총통수'];
 const TIER_WEAPON = ['bow', 'crossbow', 'gun'];
 const chargeDmg = () => 25 * Math.pow(1.2, S.b.barracks - 1) * atkMul() * (S.lord === 'yeon' ? 1.2 : 1);
 const heroDmg = (lv = S.heroLv) => LORDS[S.lord].dmg * (1 + 0.12 * (lv - 1)) * atkMul() * (S.lord === 'gwang' ? 1.15 : 1);
-// 성 체력(하트): 기본 10, 장승 3레벨마다 +1, 성벽 연구 3레벨마다 +1 → 최대 30
-const MAX_HEARTS = 30, HP_RES_MAX = 30;
-const livesFor = (jg, rh) => Math.min(MAX_HEARTS, 10 + Math.floor(jg / 3) + Math.floor(Math.min(rh, HP_RES_MAX) / 3));
+// 성 체력(하트): 기본 10, 장승 6레벨마다 +1, 성벽 연구 6레벨마다 +1 → 최대 20
+const MAX_HEARTS = 20, HP_RES_MAX = 30;
+const livesFor = (jg, rh) => Math.min(MAX_HEARTS, 10 + Math.floor(jg / 6) + Math.floor(Math.min(rh, HP_RES_MAX) / 6));
 const maxLives = () => livesFor(S.b.jangseung, S.res.hp);
 const resCap = k => k === 'hp' ? Math.min(resMax(), HP_RES_MAX) : resMax();
 const cdMul = () => S.lord === 'yeon' ? 0.9 : 1;
@@ -911,7 +911,7 @@ function renderLord() {
     const ra = S.res.atk, rh = S.res.hp, rs = S.res.spd, m = resMax();
     h += `<div class="card"><div class="ic">🏹</div><div class="info"><b>공격 속도 연구</b><span class="lv">Lv ${rs}</span><p>궁병·군주 공격 속도 +${rs * 6}% → +${(rs + 1) * 6}% (지금 ${(1 / archerInterval()).toFixed(2)}발/초)</p></div>${buyBtn('research', 'spd', resCost('spd'), '연구', rs >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
     h += `<div class="card"><div class="ic">⚔️</div><div class="info"><b>공격 연구</b><span class="lv">Lv ${ra}</span><p>모든 공격력 +${ra * 8}% → +${(ra + 1) * 8}%</p></div>${buyBtn('research', 'atk', resCost('atk'), '연구', ra >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
-    h += `<div class="card"><div class="ic">🛡️</div><div class="info"><b>성벽 연구</b><span class="lv">Lv ${rh}</span><p>3레벨마다 성 체력 ❤️+1 (지금 ❤️${maxLives()}, 최대 ❤️${MAX_HEARTS}) · 연구 최대 Lv ${HP_RES_MAX}</p></div>${buyBtn('research', 'hp', resCost('hp'), '연구', rh >= HP_RES_MAX ? '최대' : rh >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
+    h += `<div class="card"><div class="ic">🛡️</div><div class="info"><b>성벽 연구</b><span class="lv">Lv ${rh}</span><p>6레벨마다 성 체력 ❤️+1 (지금 ❤️${maxLives()}, 최대 ❤️${MAX_HEARTS}) · 연구 최대 Lv ${HP_RES_MAX}</p></div>${buyBtn('research', 'hp', resCost('hp'), '연구', rh >= HP_RES_MAX ? '최대' : rh >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
   }
   h += `<h3>저장</h3><div class="card"><div class="ic">💾</div><div class="info"><b>저장 코드</b><p>사파리와 홈 화면 앱은 저장이 따로예요. 코드를 복사해 다른 쪽에서 불러오면 이어서 할 수 있어요.</p></div></div>
     <div style="display:flex;gap:8px"><button class="buy" style="flex:1" data-act="export">코드 복사</button><button class="buy" style="flex:1;background:#5b8fd8;box-shadow:0 3px 0 #3f6fb0" data-act="import">코드 불러오기</button></div>`;
