@@ -114,7 +114,15 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 .sk.ult .cd{top:auto;background:linear-gradient(#ffd54a,#ff9e2c);opacity:.55}
 .sk.ready{animation:rdy .7s infinite alternate}
 @keyframes rdy{from{box-shadow:0 4px 0 #b9a9c0,0 0 0 0 rgba(255,200,40,.0)}to{box-shadow:0 4px 0 #b9a9c0,0 0 0 5px rgba(255,200,40,.8)}}
-#subbar{display:flex;gap:8px;margin-top:8px}
+#shopbar{display:flex;gap:6px;margin-top:7px}
+.sh{flex:1;border-radius:12px;background:#fff3d6;padding:4px 2px 5px;box-shadow:0 3px 0 #b9a9c0;text-align:center;position:relative}
+.sh:active{transform:translateY(2px);box-shadow:0 1px 0 #b9a9c0}
+.sh .ico{font-size:19px;line-height:1.1}
+.sh .lb{font-size:11px;font-weight:700;white-space:nowrap;letter-spacing:-.3px}
+.sh .pr{font-size:11px;color:#8a5a00;font-weight:700}
+.sh.no{opacity:.5}
+.sh.ready{animation:rdy .7s infinite alternate}
+#subbar{display:flex;gap:8px;margin-top:7px}
 #subbar button{flex:1;padding:8px 0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:700}
 #subbar button.on{background:#6cbf5b}
 
@@ -172,9 +180,14 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
       <div id="fightbar" class="hide">
         <div id="skillbar">
           <button class="sk" id="sk0"><span class="num" id="sk0n">2/12</span><div class="ico">🏹</div><div class="lb" id="sk0l">궁병 추가</div><div class="cd"></div><div class="cdt"></div></button>
-          <button class="sk" id="sk1"><span class="num">①</span><div class="ico">🔱</div><div class="lb">창병 진격</div><div class="cd"></div><div class="cdt"></div></button>
           <button class="sk" id="sk2"><span class="num">②</span><div class="ico" id="sk2i"></div><div class="lb" id="sk2l"></div><div class="cd"></div><div class="cdt"></div></button>
           <button class="sk ult" id="sk3"><span class="num">③</span><div class="ico" id="sk3i"></div><div class="lb" id="sk3l"></div><div class="cd"></div><div class="cdt"></div></button>
+        </div>
+        <div id="shopbar">
+          <button class="sh" id="sk1"><div class="ico">🔱</div><div class="lb" id="lb1">창병 배치</div><div class="pr" id="pr1"></div></button>
+          <button class="sh" id="skV"><div class="ico">🐎</div><div class="lb">기병 돌격</div><div class="pr" id="prV"></div></button>
+          <button class="sh" id="upA"><div class="ico">⚔️</div><div class="lb" id="lbA">궁병 공격↑</div><div class="pr" id="prA"></div></button>
+          <button class="sh" id="upS"><div class="ico">💨</div><div class="lb" id="lbS">궁병 공속↑</div><div class="pr" id="prS"></div></button>
         </div>
         <div id="subbar"><button id="autobtn">자동 전투</button><button id="spdbtn">속도 x1</button><button id="retbtn">후퇴</button><button id="winbtn" class="hide" style="background:#7a4fa0">즉시 승리</button></div>
       </div>
@@ -183,6 +196,6 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 
   <div id="modal" class="hide"><div class="box"><div id="mbody"></div><div id="mbtns"></div></div></div>
 </div>
-<script src="game.js?v=10"></script>
+<script src="game.js?v=11"></script>
 </body>
 </html>
