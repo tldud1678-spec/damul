@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '9'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '10'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -289,6 +289,9 @@ function waveList() {
     const n = Math.round(Math.min(90, Math.floor(15 + 2.5 * w)) * (B.rush ? 1.6 : 1));
     for (let i = 0; i < n; i++) list.push(mkEnemy(w >= 5 && i % 3 === 2 ? 'dokkaebi' : 'bul', base));
     if (w % 10 === 0) { const b = mkEnemy('imugi', base); b.hp = b.max = base * 30; list.splice(Math.floor(n / 2), 0, b); }
+    // 웨이브마다 남은 요괴 수를 세서, 다 처리해야 그 웨이브 보상
+    for (const e of list) e.w = w;
+    B.waveLeft[w] = list.length;
   }
   return list;
 }
@@ -303,7 +306,7 @@ function startBattle(mode, stage) {
     phase: 'place', archers: [], place: [], waitT: 0, loot: { f: 0, w: 0 }, time: 0, shake: 0,
     tutorial: S.tut === 2, heroAng: 0, sweeps: []
   };
-  if (mode === 'endless') { B.wave = Math.floor(S.endlessBest / 10) * 10; B.startWave = B.wave; }
+  if (mode === 'endless') { B.wave = Math.floor(S.endlessBest / 10) * 10; B.startWave = B.wave; B.clearedW = B.wave; B.prevBest = S.endlessBest; B.waveLeft = {}; }
   B.place = SLOTS.map((_, i) => i).slice(0, archerCount());
   B.gr = 20; // 전투용 군량
   if (B.tutorial) S.auto = false;
@@ -376,9 +379,10 @@ function hit(e, dmg, col) {
   e.hp -= dmg; e.flash = 0.12;
   addText(e.x, e.y - e.r - 4, fmt(Math.max(1, dmg)), col);
   if (e.hp <= 0) {
-    e.dead = true; B.kills++;
+    e.dead = true; B.kills++; enemyGone(e);
     B.gauge = Math.min(B.gMax, B.gauge + (e.type === 'imugi' ? 6 : 1));
-    B.loot.f += B.mode === 'stage' ? 1 + B.stage * 0.5 : 1 + B.wave * 0.2;
+    // 처치 전리품은 소량 (적이 많아졌으므로). 큰 보상은 스테이지 클리어/웨이브 돌파 보상
+    B.loot.f += B.mode === 'stage' ? 0.2 + B.stage * 0.05 : 0.2 + B.wave * 0.02;
     B.gr += e.type === 'imugi' ? 40 : e.type === 'dokkaebi' ? 5 : 3;
     B.fx.push({ k: 'pop', x: e.x, y: e.y, t: 0, ttl: 0.35, c: e.type === 'bul' ? '#7fd3ff' : e.type === 'imugi' ? '#7be07b' : '#ff8a7a' });
   }
@@ -457,7 +461,7 @@ function update(dt) {
     if (e.dead) continue;
     e.d += e.spd * dt; e.wob += dt * 6; e.flash = Math.max(0, e.flash - dt);
     const p = posAt(e.d); e.x = p[0]; e.y = p[1] + Math.sin(e.wob) * 1.5;
-    if (e.d >= PLEN) { e.dead = true; B.lives -= e.dmg; B.shake = 0.3; addText(BASE[0], BASE[1] - 30, '-' + e.dmg + '❤', '#ff6b6b'); }
+    if (e.d >= PLEN) { e.dead = true; enemyGone(e); B.lives -= e.dmg; B.shake = 0.3; addText(BASE[0], BASE[1] - 30, '-' + e.dmg + '❤', '#ff6b6b'); }
   }
   // 궁병
   const ad = archerDmg(), tier = archerTier();
@@ -519,6 +523,20 @@ function update(dt) {
     if (B.waitT > (lastWave ? 1.0 : 1.2)) { B.waitT = 0; waveCleared(); }
   }
 }
+// 무한 웨이브: 한 웨이브의 요괴가 전부 처리되면(잡거나 통과) 그때 보상. 이미 깬 기록 이하 웨이브는 40%
+function enemyGone(e) {
+  if (B.mode !== 'endless' || !e.w || B.lives <= 0) return;
+  B.waveLeft[e.w]--;
+  // 앞 웨이브부터 순서대로 확인
+  while (B.waveLeft[B.clearedW + 1] === 0) { delete B.waveLeft[B.clearedW + 1]; awardWave(B.clearedW + 1); }
+}
+function awardWave(w) {
+  B.clearedW = w;
+  const r = Math.floor(endlessReward(w) * (w <= B.prevBest ? 0.4 : 1));
+  B.loot.f += r; B.loot.w += r;
+  if (w > S.endlessBest) S.endlessBest = w;
+  addText(180, 70, `${w}웨이브 돌파! +${fmt(r)}`, '#ffe066');
+}
 function waveCleared() {
   if (B.mode === 'stage') {
     B.wave++;
@@ -526,13 +544,10 @@ function waveCleared() {
     B.list = waveList(); B.spawnT = 0.8;
     B.fx.push({ k: 'banner', t: 0, ttl: 1.6, txt: B.wave === B.waves - 1 && B.stage === 8 ? '⚠ 이무기 출현!' : B.rush ? '⚠ 대규모 러시!' : `웨이브 ${B.wave + 1}` });
   } else {
-    const r = endlessReward(B.wave + 1);
-    B.loot.f += r; B.loot.w += r;
     B.wave++;
-    if (B.wave > S.endlessBest) S.endlessBest = B.wave;
     B.list = waveList(); B.spawnT = 0.8;
     const w = B.wave + 1;
-    B.fx.push({ k: 'banner', t: 0, ttl: 1.4, txt: w % 10 === 0 ? `⚠ ${w}웨이브 · 보스!` : B.rush ? '⚠ 대규모 러시!' : `${B.wave}웨이브 돌파!` });
+    B.fx.push({ k: 'banner', t: 0, ttl: 1.4, txt: w % 10 === 0 ? `⚠ ${w}웨이브 · 보스!` : B.rush ? '⚠ 대규모 러시!' : `${w}웨이브` });
   }
 }
 
@@ -542,10 +557,9 @@ function endBattle(win) {
   const lf = Math.floor(B.loot.f), lw = Math.floor(B.loot.w);
   S.food += lf; S.wood += lw;
   if (B.mode === 'endless') {
-    S.endlessBest = Math.max(S.endlessBest, B.wave);
     save();
-    showModal(`<h2>무한 웨이브 종료</h2><p style="text-align:center">이번에 <b>${B.wave - B.startWave}웨이브</b> 돌파 · 최고 기록 <b>${S.endlessBest}</b></p>
-      <div class="rw">🍚 +${fmt(lf)} &nbsp; 🪵 +${fmt(lw)}</div><p style="font-size:13px;color:#8a6f55">10웨이브마다 체크포인트! 다음엔 ${Math.floor(S.endlessBest / 10) * 10 + 1}웨이브부터 시작해요.</p>`,
+    showModal(`<h2>무한 웨이브 종료</h2><p style="text-align:center">이번에 <b>${B.clearedW - B.startWave}웨이브</b> 돌파 · 최고 기록 <b>${S.endlessBest}</b></p>
+      <div class="rw">🍚 +${fmt(lf)} &nbsp; 🪵 +${fmt(lw)}</div><p style="font-size:13px;color:#8a6f55">끝까지 막아낸 웨이브만 보상을 받아요. 최고 기록 이하 웨이브는 40%예요. 10웨이브마다 체크포인트! 다음엔 ${Math.floor(S.endlessBest / 10) * 10 + 1}웨이브부터 시작해요.</p>`,
       [{ t: '다시 도전', f: () => startBattle('endless') }, { t: '나라로', main: true, f: goHome }]);
     return;
   }
@@ -1212,7 +1226,7 @@ function addToast(t) {
 function instantWin() {
   if (!B || !S.admin || B.phase !== 'fight') return;
   if (B.mode === 'stage') { B.enemies = []; B.list = []; endBattle(true); }
-  else { for (let i = 0; i < 10; i++) { B.enemies = []; waveCleared(); } B.enemies = []; B.list = waveList(); }
+  else { B.enemies = []; B.list = []; B.waveLeft = {}; const to = B.wave + 10; while (B.clearedW < to) awardWave(B.clearedW + 1); B.wave = to; B.list = waveList(); }
 }
 $('#rnat').addEventListener('click', () => {
   const now = Date.now();
