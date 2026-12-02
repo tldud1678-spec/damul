@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '12'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '13'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -343,7 +343,7 @@ function startBattle(mode, stage) {
   B = {
     mode, stage, wave: 0, waves: mode === 'stage' ? (stage === 8 ? 7 : 5) : Infinity,
     list: [], spawnT: 0, enemies: [], projs: [], fx: [], texts: [],
-    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 40, cdC: 0, cdS: 0, cdV: 0, siegeT: 3, siegeShots: [], uSpear: 0, uCav: 0, upAtk: 0, upSpd: 0, heroT: 0,
+    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 40, cdC: 0, cdS: 0, cdV: 0, siegeT: 3, siegeShots: [], zones: [], uSpear: 0, uCav: 0, upAtk: 0, upSpd: 0, heroT: 0,
     phase: 'place', archers: [], place: [], waitT: 0, loot: { f: 0, w: 0 }, time: 0, shake: 0,
     tutorial: S.tut === 2, heroAng: 0, sweeps: []
   };
@@ -437,6 +437,7 @@ function hit(e, dmg, col, quiet) {
   if (!quiet) addText(e.x, e.y - e.r - 4, fmt(Math.max(1, dmg)), col);
   if (e.hp <= 0) {
     e.dead = true; B.kills++; enemyGone(e);
+    if (e.type === 'imugi' && B.mode === 'endless') unlockZone();
     B.gauge = Math.min(B.gMax, B.gauge + (e.type === 'imugi' ? 6 : 1));
     // 처치 전리품은 소량 (적이 많아졌으므로). 큰 보상은 스테이지 클리어/웨이브 돌파 보상
     B.loot.f += B.mode === 'stage' ? 0.2 + B.stage * 0.05 : 0.2 + B.wave * 0.02;
@@ -552,7 +553,7 @@ function update(dt) {
   // 이동
   for (const e of B.enemies) {
     if (e.dead) continue;
-    e.d += e.spd * dt; e.wob += dt * 6; e.flash = Math.max(0, e.flash - dt);
+    e.d += e.spd * dt * zoneSlow(e); e.wob += dt * 6; e.flash = Math.max(0, e.flash - dt);
     const p = posAt(e.d); e.x = p[0]; e.y = p[1] + Math.sin(e.wob) * 1.5;
     if (e.d >= PLEN) { e.dead = true; enemyGone(e); B.lives -= e.dmg; B.shake = 0.3; addText(BASE[0], BASE[1] - 30, '-' + e.dmg + '❤', '#ff6b6b'); }
   }
@@ -620,6 +621,7 @@ function update(dt) {
   updateSweeps(dt);
   updateSpears(dt);
   updateSiege(dt);
+  updateZones(dt);
   // 효과
   for (const f of B.fx) f.t += dt;
   B.fx = B.fx.filter(f => f.t < f.ttl);
@@ -791,6 +793,63 @@ function drawEnemy(c, e) {
   }
   c.restore();
 }
+/* ───── 무한 웨이브 장판: 보스(이무기)를 잡을 때마다 랜덤 장판이 길 위에 열림 (그 판 동안 유지, 같은 장판은 강화) ───── */
+const ZONES = {
+  poison: { name: '독 장판', icon: '☠️', col: '120,200,80', len: 90 },
+  fire:   { name: '불 장판', icon: '🔥', col: '255,110,40', len: 70 },
+  wind:   { name: '바람 장판', icon: '🌪️', col: '170,230,255', len: 50 },
+  ice:    { name: '얼음 장판', icon: '❄️', col: '120,190,255', len: 90 }
+};
+function unlockZone() {
+  const keys = Object.keys(ZONES), k = keys[Math.floor(Math.random() * keys.length)];
+  const z = B.zones.find(z => z.k === k);
+  if (z) z.lv++;
+  else {
+    // 다른 장판과 겹치지 않는 길 위 자리
+    let d0 = 0;
+    for (let tries = 0; tries < 30; tries++) {
+      d0 = PLEN * (0.15 + Math.random() * 0.6);
+      if (!B.zones.some(o => Math.abs(o.d0 - d0) < 110)) break;
+    }
+    B.zones.push({ k, d0, d1: d0 + ZONES[k].len, lv: 1, id: Math.random() });
+  }
+  const lv = z ? z.lv : 1;
+  B.fx.push({ k: 'banner', t: 0, ttl: 1.8, txt: `${ZONES[k].icon} ${ZONES[k].name}${lv > 1 ? ' 강화 Lv' + lv : ' 열림!'}` });
+}
+const inZone = (e, z) => e.d >= z.d0 && e.d <= z.d1;
+function zoneSlow(e) {
+  if (!B.zones.length) return 1;
+  for (const z of B.zones) if (z.k === 'ice' && inZone(e, z)) return Math.max(0.25, 0.5 - 0.05 * (z.lv - 1));
+  return 1;
+}
+function updateZones(dt) {
+  if (!B.zones.length) return;
+  const base = 20 * Math.pow(1.08, B.wave); // 지금 웨이브 요괴 체력 기준
+  for (const z of B.zones) {
+    for (const e of B.enemies) {
+      if (e.dead || !inZone(e, z)) continue;
+      if (z.k === 'poison' || z.k === 'fire') {
+        e.zt = (e.zt || 0) + dt;
+        if (e.zt >= 0.5) { e.zt = 0; hit(e, base * (z.k === 'fire' ? 0.45 : 0.3) * z.lv, z.k === 'fire' ? '#ff8a3a' : '#9be06b', true); }
+      } else if (z.k === 'wind') {
+        // 장판에 들어올 때마다 한 번 뒤로 날려 보냄 (요괴마다 2초에 한 번)
+        if (!e.windT || B.time - e.windT > 2) { e.windT = B.time; push(e, 60 + 20 * z.lv); }
+      }
+    }
+  }
+}
+function drawZone(c, z, t) {
+  const Z = ZONES[z.k];
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = `rgba(${Z.col},${0.55 + 0.15 * Math.sin(t * 4)})`; c.lineWidth = 30;
+  c.beginPath();
+  for (let d = z.d0; d <= z.d1; d += 6) { const p = posAt(d); d === z.d0 ? c.moveTo(p[0], p[1]) : c.lineTo(p[0], p[1]); }
+  c.stroke();
+  const m = posAt((z.d0 + z.d1) / 2);
+  c.font = '14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(Z.icon, m[0], m[1]);
+  if (z.lv > 1) { c.font = 'bold 10px sans-serif'; c.fillStyle = '#fff'; c.fillText('Lv' + z.lv, m[0] + 14, m[1] - 10); }
+  c.restore();
+}
 function drawSiegeCart(c, x, y, cannon, charge) {
   c.save(); c.translate(x, y);
   c.fillStyle = 'rgba(0,0,0,.18)'; ell(c, 0, 14, 20, 4);
@@ -835,6 +894,8 @@ function draw() {
     // 받침
     for (const a of B.archers) { c.fillStyle = '#cfa36a'; ell(c, a.x, a.y + 10, 14, 6); }
   }
+  // 장판
+  for (const z of B.zones) drawZone(c, z, t);
   // 신기전 수레
   drawSiegeCart(c, SIEGE_POS[0], SIEGE_POS[1], S.b.siege >= 20, B.phase === 'fight' ? 1 - Math.max(0, B.siegeT) / SIEGE_CD : 0);
   // 전방 창병
