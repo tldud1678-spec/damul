@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '7'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '8'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -91,7 +91,9 @@ let S = load();
 
 /* ───────── 공식 ───────── */
 const atkMul = () => 1 + 0.08 * S.res.atk;
-const archerCount = () => Math.min(6, 2 + Math.floor(S.b.range / 4));
+// 전투 시작 궁병 수: 2 + 활터 5레벨마다 1 (최대 6). 전투 중 🏹 버튼으로 최대 12부대까지 추가
+const archerCount = (lv = S.b.range) => Math.min(6, 2 + Math.floor((lv - 1) / 5));
+const summonCost = n => 15 + 12 * (n - 1); // n = 지금 궁병 수
 const archerDmg = () => 5 * Math.pow(1.18, S.b.range - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1);
 // 궁병 공격 간격(초): 단계(궁병 1.0 → 노수 0.85 → 총통수 0.7) ÷ 공속 연구(+6%/Lv)
 const archerInterval = () => [1, 0.85, 0.7][archerTier()] / (1 + 0.06 * S.res.spd);
@@ -133,7 +135,7 @@ function bDesc(k, lv) {
     case 'jangseung': return `나라 중심. 다른 건물 최대 Lv ${lv * 5}, 성 체력 ❤️${livesFor(lv, S.res.hp)}`;
     case 'field': return `식량 +${lv}/초`;
     case 'lumber': return `자원 +${lv}/초`;
-    case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) ${Math.min(6, 2 + Math.floor(lv / 4))}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
+    case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) 시작 ${archerCount(lv)}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
     case 'barracks': return `창병 진격 피해 ${fmt(25 * Math.pow(1.2, lv - 1) * atkMul() * (S.lord === 'yeon' ? 1.2 : 1))}`;
     case 'academy': return lv ? `연구 최대 Lv ${lv * 5}` : '지으면 연구가 열려요';
   }
@@ -225,7 +227,10 @@ function distToPath(x, y) {
   }
   return m;
 }
-const SLOTS = [[135, 150], [235, 150], [130, 270], [225, 270], [140, 385], [240, 385]];
+// 궁병 자리 12곳 (길 사이 3줄 × 3 + 아래 2 + 산 위 1). 소환 순서대로 정렬
+const SLOTS = [[120, 270], [250, 270], [185, 385], [185, 150], [120, 385], [250, 385], [120, 150], [250, 150], [185, 270], [240, 482], [298, 470], [200, 48]];
+const HPK = 11, HPG = 1.42; // 스테이지 요괴 체력 기본값·증가율
+const CH_MAX_ARCHERS = 12; // 1장 최대 궁병 부대 (장마다 늘릴 예정)
 const HERO = [118, 494];
 const BASE = [180, 530];
 const ARCH_RANGE = 118;
@@ -267,8 +272,11 @@ function waveList() {
   const list = [];
   if (B.mode === 'stage') {
     const s = B.stage, w = B.wave;
-    const base = 10 * Math.pow(1.35, s - 1) * (1 + 0.12 * w);
-    const n = 5 + s + 2 * w;
+    // 요즘 모바일 디펜스처럼 우르르: 수는 많이, 한 마리 체력은 낮게
+    const base = HPK * Math.pow(HPG, s - 1) * (1 + 0.12 * w);
+    // 3번째 웨이브와 마지막 웨이브는 대규모 러시 (수 ×1.8)
+    B.rush = w === 2 || w === B.waves - 1;
+    const n = Math.round((15 + 3 * s + 5 * w) * (B.rush ? 1.8 : 1));
     for (let i = 0; i < n; i++) {
       const big = (s >= 2 && w >= 1 && i % 4 === 3) || (s >= 4 && i % 3 === 2);
       list.push(mkEnemy(big ? 'dokkaebi' : 'bul', base));
@@ -276,8 +284,9 @@ function waveList() {
     if (s === 8 && w === B.waves - 1) list.splice(Math.floor(n / 2), 0, mkEnemy('imugi', base));
   } else {
     const w = B.wave + 1;
-    const base = 10 * Math.pow(1.08, w - 1);
-    const n = Math.min(50, Math.floor(8 + 1.5 * w));
+    const base = 8 * Math.pow(1.08, w - 1);
+    B.rush = w % 5 === 0;
+    const n = Math.round(Math.min(90, Math.floor(15 + 2.5 * w)) * (B.rush ? 1.6 : 1));
     for (let i = 0; i < n; i++) list.push(mkEnemy(w >= 5 && i % 3 === 2 ? 'dokkaebi' : 'bul', base));
     if (w % 10 === 0) { const b = mkEnemy('imugi', base); b.hp = b.max = base * 30; list.splice(Math.floor(n / 2), 0, b); }
   }
@@ -290,24 +299,31 @@ function startBattle(mode, stage) {
   B = {
     mode, stage, wave: 0, waves: mode === 'stage' ? (stage === 8 ? 7 : 5) : Infinity,
     list: [], spawnT: 0, enemies: [], projs: [], fx: [], texts: [],
-    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 25, cdC: 0, cdS: 0, heroT: 0,
+    lives: ml, maxLives: ml, kills: 0, gauge: 0, gMax: 40, cdC: 0, cdS: 0, heroT: 0,
     phase: 'place', archers: [], place: [], waitT: 0, loot: { f: 0, w: 0 }, time: 0, shake: 0,
     tutorial: S.tut === 2, heroAng: 0, sweeps: []
   };
   if (mode === 'endless') { B.wave = Math.floor(S.endlessBest / 10) * 10; B.startWave = B.wave; }
-  const n = archerCount();
-  if (!B.tutorial) {
-    B.place = S.slots.filter(i => i >= 0 && i < 6).slice(0, n);
-    autoFill();
-  }
+  B.place = SLOTS.map((_, i) => i).slice(0, archerCount());
+  B.gr = 20; // 전투용 군량
   if (B.tutorial) S.auto = false;
   $('#bname').textContent = mode === 'stage' ? `1-${stage} ${STAGES[stage - 1]}` : '무한 웨이브';
   const L = LORDS[S.lord];
   $('#sk2i').textContent = L.skill.icon; $('#sk2l').textContent = L.skill.name;
   $('#sk3i').textContent = L.ult.icon; $('#sk3l').textContent = L.ult.name;
-  $('#placebar').classList.remove('hide'); $('#fightbar').classList.add('hide');
-  updatePlaceUI();
   requestAnimationFrame(resizeCanvas);
+  startFight();
+}
+function summon() {
+  if (!B || B.phase !== 'fight') return;
+  const n = B.archers.length, c = summonCost(n);
+  if (n >= CH_MAX_ARCHERS || B.gr < c) return;
+  B.gr -= c;
+  const used = new Set(B.archers.map(a => a.i));
+  const i = SLOTS.findIndex((_, j) => !used.has(j));
+  B.archers.push({ i, x: SLOTS[i][0], y: SLOTS[i][1], t: 0.3, ang: -Math.PI / 2 });
+  B.fx.push({ k: 'pop', x: SLOTS[i][0], y: SLOTS[i][1], t: 0, ttl: 0.4, c: '#ffe066' });
+  addText(SLOTS[i][0], SLOTS[i][1] - 22, '궁병 합류!', '#ffe066');
 }
 function autoFill() {
   const n = archerCount();
@@ -328,17 +344,18 @@ function startFight() {
   if (!B || B.phase !== 'place' || !B.place.length) return;
   B.phase = 'fight';
   S.slots = B.place.slice();
-  B.archers = B.place.map(i => ({ x: SLOTS[i][0], y: SLOTS[i][1], t: Math.random() * 0.4, ang: -Math.PI / 2 }));
+  B.archers = B.place.map(i => ({ i, x: SLOTS[i][0], y: SLOTS[i][1], t: Math.random() * 0.4, ang: -Math.PI / 2 }));
   $('#placebar').classList.add('hide'); $('#fightbar').classList.remove('hide');
   setHint(null);
   B.list = waveList(); B.spawnT = 0.6;
   updateSubbar();
   if (B.tutorial) {
     const L = LORDS[S.lord];
-    showModal(`<h2>전투 버튼 3개</h2>
+    showModal(`<h2>전투 버튼</h2>
+      <div class="row"><span class="k">🏹</span><span><b>궁병 추가</b><br>요괴를 잡으면 군량🍙이 쌓여요. 눌러서 궁병을 한 부대씩 늘리세요! (최대 ${CH_MAX_ARCHERS}부대)</span></div>
       <div class="row"><span class="k">🔱</span><span><b>① 창병 진격</b><br>창병이 길을 따라 멀리 달려나가며 요괴를 찌르고 밀어내요. (30초마다)</span></div>
       <div class="row"><span class="k">${L.skill.icon}</span><span><b>② ${L.skill.name}</b><br>${L.skill.desc}. (12초마다)</span></div>
-      <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 25마리를 잡으면 차오르는 궁극기!</span></div>
+      <div class="row"><span class="k">${L.ult.icon}</span><span><b>③ ${L.ult.name}</b><br>요괴 40마리를 잡으면 차오르는 궁극기!</span></div>
       <p>궁병과 군주는 알아서 활을 쏴요. 이번 첫 전투는 직접 눌러 보세요. 다음부터는 <b>자동 전투</b>가 켜져 있어요.</p>`,
       [{ t: '튜토리얼 건너뛰기', f: () => { B.tutorial = false; S.tut = 4; S.auto = true; save(); setHint(null); updateSubbar(); } }, { t: '알겠어요!', main: true }]);
   }
@@ -351,7 +368,7 @@ function targetIn(x, y, r) {
   return best;
 }
 function addText(x, y, txt, col) {
-  if (B.texts.length > 40) B.texts.shift();
+  if (B.texts.length > 30) B.texts.shift();
   B.texts.push({ x: x + (Math.random() * 10 - 5), y, txt, col: col || '#fff', t: 0 });
 }
 function hit(e, dmg, col) {
@@ -362,6 +379,7 @@ function hit(e, dmg, col) {
     e.dead = true; B.kills++;
     B.gauge = Math.min(B.gMax, B.gauge + (e.type === 'imugi' ? 6 : 1));
     B.loot.f += B.mode === 'stage' ? 1 + B.stage * 0.5 : 1 + B.wave * 0.2;
+    B.gr += e.type === 'imugi' ? 40 : e.type === 'dokkaebi' ? 5 : 3;
     B.fx.push({ k: 'pop', x: e.x, y: e.y, t: 0, ttl: 0.35, c: e.type === 'bul' ? '#7fd3ff' : e.type === 'imugi' ? '#7be07b' : '#ff8a7a' });
   }
 }
@@ -423,10 +441,16 @@ function useUlt() {
 
 function update(dt) {
   B.time += dt;
+  B.gr += 1.5 * dt;
   // 등장
   if (B.list.length) {
     B.spawnT -= dt;
-    if (B.spawnT <= 0) { B.enemies.push(B.list.shift()); B.spawnT = B.mode === 'endless' ? 0.45 : 0.7; }
+    if (B.spawnT <= 0) {
+      // 2~4마리씩 뭉쳐서 우르르
+      const pack = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < pack && B.list.length; i++) { const e = B.list.shift(); e.d = -i * 11; B.enemies.push(e); }
+      B.spawnT = B.rush ? 0.4 : B.mode === 'endless' ? 0.6 : 0.75;
+    }
   }
   // 이동
   for (const e of B.enemies) {
@@ -483,13 +507,16 @@ function update(dt) {
     const boss = al.some(e => e.type === 'imugi');
     if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.45)) useCharge();
     if (B.cdS <= 0 && (al.length >= 3 || boss)) useSkill();
+    summon();
     if (B.gauge >= B.gMax && (al.length >= 6 || boss || al.some(e => e.d > PLEN * 0.8))) useUlt();
   }
   B.enemies = B.enemies.filter(e => !e.dead);
   if (B.lives <= 0) { B.lives = 0; endBattle(false); return; }
-  if (!B.list.length && !B.enemies.length) {
+  // 웨이브 사이 쉬는 시간 없이 계속 몰려옴. 마지막 웨이브만 다 잡아야 승리
+  const lastWave = B.mode === 'stage' && B.wave >= B.waves - 1;
+  if (!B.list.length && (!lastWave || !B.enemies.length)) {
     B.waitT += dt;
-    if (B.waitT > 1.3) { B.waitT = 0; waveCleared(); }
+    if (B.waitT > (lastWave ? 1.0 : 1.2)) { B.waitT = 0; waveCleared(); }
   }
 }
 function waveCleared() {
@@ -497,7 +524,7 @@ function waveCleared() {
     B.wave++;
     if (B.wave >= B.waves) { endBattle(true); return; }
     B.list = waveList(); B.spawnT = 0.8;
-    B.fx.push({ k: 'banner', t: 0, ttl: 1.4, txt: B.wave === B.waves - 1 && B.stage === 8 ? '⚠ 이무기 출현!' : `웨이브 ${B.wave + 1}` });
+    B.fx.push({ k: 'banner', t: 0, ttl: 1.6, txt: B.wave === B.waves - 1 && B.stage === 8 ? '⚠ 이무기 출현!' : B.rush ? '⚠ 대규모 러시!' : `웨이브 ${B.wave + 1}` });
   } else {
     const r = endlessReward(B.wave + 1);
     B.loot.f += r; B.loot.w += r;
@@ -505,7 +532,7 @@ function waveCleared() {
     if (B.wave > S.endlessBest) S.endlessBest = B.wave;
     B.list = waveList(); B.spawnT = 0.8;
     const w = B.wave + 1;
-    B.fx.push({ k: 'banner', t: 0, ttl: 1.4, txt: w % 10 === 0 ? `⚠ ${w}웨이브 · 보스!` : `${B.wave}웨이브 돌파!` });
+    B.fx.push({ k: 'banner', t: 0, ttl: 1.4, txt: w % 10 === 0 ? `⚠ ${w}웨이브 · 보스!` : B.rush ? '⚠ 대규모 러시!' : `${B.wave}웨이브 돌파!` });
   }
 }
 
@@ -740,6 +767,10 @@ function updateBattleUI() {
     el.classList.toggle('ready', ready);
   };
   const cC = 30 * cdMul(), cS = 12 * cdMul();
+  const n = B.archers.length, sc = summonCost(n), full = n >= CH_MAX_ARCHERS;
+  set('#sk0', full ? 0 : Math.max(0, 1 - B.gr / sc), '', !full && B.gr >= sc && !S.auto);
+  $('#sk0l').textContent = full ? `최대 ${n}부대` : `🍙${Math.floor(B.gr)}/${sc}`;
+  $('#sk0n').textContent = `${n}/${CH_MAX_ARCHERS}`;
   set('#sk1', B.cdC / cC, B.cdC > 0 ? Math.ceil(B.cdC) : '', B.cdC <= 0 && !S.auto);
   set('#sk2', B.cdS / cS, B.cdS > 0 ? Math.ceil(B.cdS) : '', B.cdS <= 0 && !S.auto);
   set('#sk3', B.gauge / B.gMax, B.gauge < B.gMax ? `${B.gauge}/${B.gMax}` : '', B.gauge >= B.gMax);
@@ -747,6 +778,7 @@ function updateBattleUI() {
     let h = '';
     const al = aliveEnemies();
     if (B.gauge >= B.gMax) h = '③ 궁극기가 가득 찼어요! 눌러 보세요';
+    else if (B.archers.length < CH_MAX_ARCHERS && B.gr >= summonCost(B.archers.length)) h = '🍙 군량이 모였어요! 🏹 궁병 추가!';
     else if (B.cdC <= 0 && al.some(e => e.d > PLEN * 0.45)) h = '요괴가 다가와요! ① 창병 진격!';
     else if (B.cdS <= 0 && al.length >= 3) h = `② ${LORDS[S.lord].skill.name}을(를) 써 보세요`;
     if (h !== lastHint) { lastHint = h; setHint(h || null); }
@@ -904,7 +936,7 @@ function renderLord() {
   h += `<h3>전투 기술</h3>`;
   h += `<div class="card"><div class="ic">🔱</div><div class="info"><b>① 창병 진격</b><p>창병이 길을 따라 멀리 달려나가며 찌르고 밀어냄 · 피해 ${fmt(chargeDmg())} (병영 Lv로 강해짐)</p></div></div>`;
   h += `<div class="card"><div class="ic">${L.skill.icon}</div><div class="info"><b>② ${L.skill.name}</b><p>${L.skill.desc}</p></div></div>`;
-  h += `<div class="card"><div class="ic">${L.ult.icon}</div><div class="info"><b>③ ${L.ult.name}</b><p>${L.ult.desc} · 요괴 25마리 처치 시 충전</p></div></div>`;
+  h += `<div class="card"><div class="ic">${L.ult.icon}</div><div class="info"><b>③ ${L.ult.name}</b><p>${L.ult.desc} · 요괴 40마리 처치 시 충전</p></div></div>`;
   h += `<h3>태학 연구 ${S.b.academy ? `(최대 Lv ${resMax()})` : ''}</h3>`;
   if (!S.b.academy) h += `<div class="locked" style="margin-top:0">📜 나라 탭에서 「태학」을 지으면 연구가 열려요. 연구는 끝없이 올릴 수 있고, 태학 레벨이 높을수록 더 높이 올라가요.</div>`;
   else {
@@ -1023,6 +1055,7 @@ function setupBattleInput() {
   });
   $('#autoplace').onclick = () => { if (B) { B.place = []; autoFill(); updatePlaceUI(); } };
   $('#gobtn').onclick = startFight;
+  $('#sk0').onclick = summon;
   $('#sk1').onclick = useCharge;
   $('#sk2').onclick = useSkill;
   $('#sk3').onclick = useUlt;
