@@ -92,6 +92,10 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 #btop .nm{font-weight:700}
 #btop .pill{background:rgba(255,255,255,.15);border-radius:99px;padding:3px 9px;white-space:nowrap}
 #btop .sp{margin-left:auto}
+#bres{display:flex;justify-content:space-between;align-items:center;padding:3px 12px 5px;background:#4a3550;color:#fff;font-weight:800}
+#bgr{font-size:20px;color:#ffe9a8}
+#bult{font-size:14px;color:#ffd36a}
+#bult.full{color:#ff9e2c;animation:rdy .6s infinite alternate}
 #bwrap{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #cv{display:block;touch-action:none}
 #hint{position:absolute;left:50%;top:8px;transform:translateX(-50%);max-width:92%;background:rgba(255,248,200,.96);color:#5b4300;font-weight:700;font-size:14px;padding:7px 12px;border-radius:12px;box-shadow:0 3px 0 rgba(0,0,0,.2);text-align:center;pointer-events:none}
@@ -178,6 +182,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
   <!-- 전투 -->
   <div id="battle" class="screen">
     <div id="btop"><span class="nm" id="bname"></span><span class="pill" id="bwave"></span><span class="pill sp" id="blives"></span></div>
+    <div id="bres"><span id="bgr">🍙 0</span><span id="bult">⚡ 궁극기 0/40</span></div>
     <div id="bwrap"><canvas id="cv"></canvas><div id="hint" class="hide"></div></div>
     <div id="bctl">
       <div id="placebar"><span id="placeinfo"></span><button class="pb" id="autoplace">자동 배치</button><button class="pb go" id="gobtn">전투 시작!</button></div>
@@ -205,6 +210,6 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulat
 
   <div id="modal" class="hide"><div class="box"><div id="mbody"></div><div id="mbtns"></div></div></div>
 </div>
-<script src="game.js?v=18"></script>
+<script src="game.js?v=19"></script>
 </body>
 </html>

@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '18'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '19'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -1081,6 +1081,9 @@ let lastHint = '';
 function updateBattleUI() {
   $('#bwave').textContent = B.mode === 'stage' ? `웨이브 ${Math.min(B.wave + 1, B.waves)}/${B.waves}` : `웨이브 ${B.wave + 1} · 최고 ${S.endlessBest}`;
   $('#blives').textContent = `❤️ ${B.lives}/${B.maxLives}`;
+  $('#bgr').textContent = `🍙 군량 ${Math.floor(B.gr || 0)}`;
+  $('#bult').textContent = B.gauge >= B.gMax ? '⚡ 궁극기 준비 완료!' : `⚡ 궁극기 ${B.gauge}/${B.gMax}`;
+  $('#bult').classList.toggle('full', B.gauge >= B.gMax);
   if (B.phase !== 'fight') return;
   const set = (id, frac, txt, ready) => {
     const el = $(id);
