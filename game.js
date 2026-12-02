@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '20'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '21'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -567,6 +567,7 @@ function useUlt() {
 function update(dt) {
   B.time += dt;
   B.gr += 1.5 * dt * grMul();
+  if (S.admin && S.infGr) B.gr = 1e9; // 관리자 군량 무한
   // 등장
   if (B.list.length) {
     B.spawnT -= dt;
@@ -1081,7 +1082,7 @@ let lastHint = '';
 function updateBattleUI() {
   $('#bwave').textContent = B.mode === 'stage' ? `웨이브 ${Math.min(B.wave + 1, B.waves)}/${B.waves}` : `웨이브 ${B.wave + 1} · 최고 ${S.endlessBest}`;
   $('#blives').textContent = `❤️ ${B.lives}/${B.maxLives}`;
-  $('#bgr').textContent = `🍙 군량 ${Math.floor(B.gr || 0)}`;
+  $('#bgr').textContent = S.admin && S.infGr ? '🍙 군량 ∞' : `🍙 군량 ${Math.floor(B.gr || 0)}`;
   $('#bult').textContent = B.gauge >= B.gMax ? '⚡ 궁극기 준비 완료!' : `⚡ 궁극기 ${B.gauge}/${B.gMax}`;
   $('#bult').classList.toggle('full', B.gauge >= B.gMax);
   if (B.phase !== 'fight') return;
@@ -1094,7 +1095,7 @@ function updateBattleUI() {
   const cC = 30 * cdMul(), cS = 12 * cdMul();
   const n = B.archers.length, sc = summonCost(n), full = n >= CH_MAX_ARCHERS;
   set('#sk0', full ? 0 : Math.max(0, 1 - B.gr / sc), '', !full && B.gr >= sc && !S.auto);
-  $('#sk0l').textContent = full ? `최대 ${n}부대` : `🍙${Math.floor(B.gr)}/${sc}`;
+  $('#sk0l').textContent = full ? `최대 ${n}부대` : S.admin && S.infGr ? `🍙${sc}` : `🍙${Math.floor(B.gr)}/${sc}`;
   $('#sk0n').textContent = `${n}/${CH_MAX_ARCHERS}`;
   const shop = (id, prId, k, cd) => {
     const el = $(id), ok = canShop(k) && !(cd > 0);
@@ -1530,6 +1531,7 @@ function adminMenu() {
   const b = (k, t) => `<button class="buy" style="width:100%;margin:4px 0" data-act="adm" data-k="${k}">${t}</button>`;
   showModal(`<h2>🛠 관리자 메뉴</h2>
     ${b('inf', S.infRes ? '♾️ 자원 무한: 켜짐 (누르면 끔)' : '♾️ 자원 무한 켜기 (써도 안 줄어듦)')}
+    ${b('infgr', S.infGr ? '🍙 군량 무한: 켜짐 (누르면 끔)' : '🍙 군량 무한 켜기 (전투 상점 전부 바로)')}
     ${b('res', '🍚🪵 식량·자원 +10만')}
     ${b('bld', '🏯 모든 건물 +5 레벨')}
     ${b('hero', '👑 군주 +10 레벨')}
@@ -1545,6 +1547,7 @@ function adminMenu() {
 function adminDo(k) {
   if (!S.admin) return;
   if (k === 'inf') { S.infRes = !S.infRes; save(); renderHome(); closeModal(); addToast(S.infRes ? '자원 무한 켜짐 ♾️' : '자원 무한 꺼짐'); return; }
+  if (k === 'infgr') { S.infGr = !S.infGr; save(); closeModal(); addToast(S.infGr ? '군량 무한 켜짐 🍙' : '군량 무한 꺼짐'); return; }
   if (k === 'resetwave') {
     showModal(`<h2>웨이브 기록 초기화</h2><p>무한 웨이브 최고 기록 <b>${S.endlessBest}</b>과 체크포인트가 0으로 돌아가요. 다음엔 1웨이브부터 시작해요.</p>`,
       [{ t: '취소', f: adminMenu }, { t: '초기화', main: true, f: () => { S.endlessBest = 0; save(); renderHome(); addToast('웨이브 기록을 초기화했어요'); } }]);
