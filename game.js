@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '5'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '6'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -100,7 +100,11 @@ const TIER_NAME = ['궁병', '노수', '총통수'];
 const TIER_WEAPON = ['bow', 'crossbow', 'gun'];
 const chargeDmg = () => 25 * Math.pow(1.2, S.b.barracks - 1) * atkMul() * (S.lord === 'yeon' ? 1.2 : 1);
 const heroDmg = (lv = S.heroLv) => LORDS[S.lord].dmg * (1 + 0.12 * (lv - 1)) * atkMul() * (S.lord === 'gwang' ? 1.15 : 1);
-const maxLives = () => Math.round((10 + 2 * (S.b.jangseung - 1)) * (1 + 0.1 * S.res.hp));
+// 성 체력(하트): 기본 10, 장승 3레벨마다 +1, 성벽 연구 3레벨마다 +1 → 최대 30
+const MAX_HEARTS = 30, HP_RES_MAX = 30;
+const livesFor = (jg, rh) => Math.min(MAX_HEARTS, 10 + Math.floor(jg / 3) + Math.floor(Math.min(rh, HP_RES_MAX) / 3));
+const maxLives = () => livesFor(S.b.jangseung, S.res.hp);
+const resCap = k => k === 'hp' ? Math.min(resMax(), HP_RES_MAX) : resMax();
 const cdMul = () => S.lord === 'yeon' ? 0.9 : 1;
 const rewMul = () => S.lord === 'gwang' ? 1.2 : 1;
 const foodRate = () => 0.3 + S.b.field;
@@ -126,7 +130,7 @@ function pay(c) { if (!canPay(c)) return false; if (!(S.admin && S.infRes)) { S.
 
 function bDesc(k, lv) {
   switch (k) {
-    case 'jangseung': return `나라 중심. 다른 건물 최대 Lv ${lv * 5}, 성 체력 ${Math.round((10 + 2 * (lv - 1)) * (1 + 0.1 * S.res.hp))}`;
+    case 'jangseung': return `나라 중심. 다른 건물 최대 Lv ${lv * 5}, 성 체력 ❤️${livesFor(lv, S.res.hp)}`;
     case 'field': return `식량 +${lv}/초`;
     case 'lumber': return `자원 +${lv}/초`;
     case 'range': return `${TIER_NAME[archerTier(lv)]}(공속 ${['보통', '빠름', '아주 빠름'][archerTier(lv)]}) ${Math.min(6, 2 + Math.floor(lv / 4))}부대, 공격력 ${fmt(5 * Math.pow(1.18, lv - 1) * atkMul() * (S.lord === 'jumong' ? 1.15 : 1))}`;
@@ -805,7 +809,7 @@ function buyOnce(act, k) {
   let ok = false;
   if (act === 'build') { if (S.b[k] < bMax(k) && pay(bCost(k))) { S.b[k]++; ok = true; } }
   else if (act === 'hero') { if (S.heroLv < heroMax() && pay(heroCost())) { S.heroLv++; ok = true; } }
-  else if (act === 'research') { if (S.res[k] < resMax() && pay(resCost(k))) { S.res[k]++; ok = true; } }
+  else if (act === 'research') { if (S.res[k] < resCap(k) && pay(resCost(k))) { S.res[k]++; ok = true; } }
   return ok;
 }
 function afterBuy(act, k) {
@@ -907,7 +911,7 @@ function renderLord() {
     const ra = S.res.atk, rh = S.res.hp, rs = S.res.spd, m = resMax();
     h += `<div class="card"><div class="ic">🏹</div><div class="info"><b>공격 속도 연구</b><span class="lv">Lv ${rs}</span><p>궁병·군주 공격 속도 +${rs * 6}% → +${(rs + 1) * 6}% (지금 ${(1 / archerInterval()).toFixed(2)}발/초)</p></div>${buyBtn('research', 'spd', resCost('spd'), '연구', rs >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
     h += `<div class="card"><div class="ic">⚔️</div><div class="info"><b>공격 연구</b><span class="lv">Lv ${ra}</span><p>모든 공격력 +${ra * 8}% → +${(ra + 1) * 8}%</p></div>${buyBtn('research', 'atk', resCost('atk'), '연구', ra >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
-    h += `<div class="card"><div class="ic">🛡️</div><div class="info"><b>성벽 연구</b><span class="lv">Lv ${rh}</span><p>성 체력 +${rh * 10}% → +${(rh + 1) * 10}%</p></div>${buyBtn('research', 'hp', resCost('hp'), '연구', rh >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
+    h += `<div class="card"><div class="ic">🛡️</div><div class="info"><b>성벽 연구</b><span class="lv">Lv ${rh}</span><p>3레벨마다 성 체력 ❤️+1 (지금 ❤️${maxLives()}, 최대 ❤️${MAX_HEARTS}) · 연구 최대 Lv ${HP_RES_MAX}</p></div>${buyBtn('research', 'hp', resCost('hp'), '연구', rh >= HP_RES_MAX ? '최대' : rh >= m ? '태학 Lv↑<br>필요' : null)}</div>`;
   }
   h += `<h3>저장</h3><div class="card"><div class="ic">💾</div><div class="info"><b>저장 코드</b><p>사파리와 홈 화면 앱은 저장이 따로예요. 코드를 복사해 다른 쪽에서 불러오면 이어서 할 수 있어요.</p></div></div>
     <div style="display:flex;gap:8px"><button class="buy" style="flex:1" data-act="export">코드 복사</button><button class="buy" style="flex:1;background:#5b8fd8;box-shadow:0 3px 0 #3f6fb0" data-act="import">코드 불러오기</button></div>`;
@@ -1153,7 +1157,7 @@ function adminDo(k) {
   if (k === 'res') { S.food += 1e5; S.wood += 1e5; }
   else if (k === 'bld') { S.b.jangseung = Math.min(30, S.b.jangseung + 5); for (const x of BLD_ORDER) if (x !== 'jangseung') S.b[x] = Math.min(bMax(x), S.b[x] + 5); }
   else if (k === 'hero') S.heroLv = Math.min(heroMax(), S.heroLv + 10);
-  else if (k === 'research') { if (!S.b.academy) S.b.academy = 1; for (const x of ['atk', 'hp', 'spd']) S.res[x] = Math.min(resMax(), S.res[x] + 5); }
+  else if (k === 'research') { if (!S.b.academy) S.b.academy = 1; for (const x of ['atk', 'hp', 'spd']) S.res[x] = Math.min(resCap(x), S.res[x] + 5); }
   else if (k === 'clear') S.cleared = 8;
   else if (k === 'endless') S.endlessBest += 10;
   else if (k === 'time') { closeModal(); S.t = Date.now() - OFFLINE_MAX * 1000; return; }
