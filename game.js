@@ -5,7 +5,7 @@
 
 const $ = s => document.querySelector(s);
 const SAVE_KEY = 'damul_save_v1';
-const VERSION = '8'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
+const VERSION = '9'; // 배포할 때마다 version.json, index.html의 game.js?v= 와 같이 올림
 const OFFLINE_MAX = 8 * 3600;
 
 function fmt(n) {
@@ -1060,7 +1060,11 @@ function setupBattleInput() {
   $('#sk2').onclick = useSkill;
   $('#sk3').onclick = useUlt;
   $('#autobtn').onclick = () => { S.auto = !S.auto; updateSubbar(); };
-  $('#spdbtn').onclick = () => { S.speed = S.speed >= 3 ? 1 : S.speed + 1; updateSubbar(); };
+  $('#spdbtn').onclick = () => {
+    const list = S.admin ? [1, 2, 3, 5, 10, 20] : [1, 2, 3, 5]; // 관리자는 x10, x20까지
+    const i = list.indexOf(S.speed);
+    S.speed = list[(i + 1) % list.length] || 1; updateSubbar();
+  };
   $('#retbtn').onclick = () => {
     if (!B) return;
     if (B.mode === 'endless') { endBattle(false); return; }
